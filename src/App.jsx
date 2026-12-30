@@ -98,6 +98,8 @@ import {
   ExternalLink,
   VolumeX,
   Crown,
+  Settings,
+  Camera,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -247,7 +249,41 @@ function getExternalWebOrigin() {
 const LOGO_DISKOMLEKAU_SRC = '/assets/aistudio/1794622160588_bf320b0e-picsay__1__166e4b0f.png';
 const LOGO_TNI_AU_SRC = '/assets/aistudio/1792503945296_954409ac.jpg';
 
-// Definisi 4 Tema Instan ZoomAU
+// Helper salin teks ke clipboard dengan fallback textarea (aman untuk Android WebView / APK)
+async function copyTextWithFallback(text) {
+  if (!text) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Lanjut ke fallback execCommand
+    }
+  }
+  if (typeof document !== 'undefined') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.left = '-9999px';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+// Definisi 5 Tema Instan ZoomAU
 const THEMES = [
   {
     id: 'tactical',
@@ -289,10 +325,20 @@ const THEMES = [
     accentColor: '#db2777',
     textColor: '#4c0519',
   },
+  {
+    id: 'greystone',
+    name: 'Grey Stone',
+    badge: 'Grey Stone',
+    desc: 'Abu-abu batu profesional (#2B2F36 / #373C44), border halus (#4B525C), aksen biru-abu baja (#6B8299).',
+    bgPreview: '#2B2F36',
+    cardPreview: '#373C44',
+    accentColor: '#6B8299',
+    textColor: '#F3F4F6',
+  },
 ];
 
 /**
- * Hook Manajemen 4 Tema Instan dengan Sinkronisasi Otomatis ke localStorage
+ * Hook Manajemen 5 Tema Instan dengan Sinkronisasi Otomatis ke localStorage
  */
 function useAppTheme() {
   const [theme, setThemeState] = useState(() => {
@@ -958,94 +1004,601 @@ function PWAInstallBanner() {
 }
 
 /**
- * Komponen Modal Pemilih 4 Tema Instan
+ * Komponen Panel Pengaturan Terpadu (Bottom-Sheet di HP/Tablet, Modal di Desktop)
+ * Menyatukan Tema (5 tema), Perangkat (Kamera/Mikrofon/Speaker), Tampilan Rapat,
+ * Fitur Rekam / VTT, Info Keamanan Koneksi, QR Undangan, dan Bagikan Aplikasi.
  */
-function ThemeSelectorModal({ isOpen, onClose, currentTheme, onSelectTheme }) {
+function SettingsSheetModal({
+  isOpen,
+  onClose,
+  currentTheme,
+  onSelectTheme,
+  viewMode,
+  onChangeViewMode,
+  inCall = false,
+  room = null,
+  audioRecorder = null,
+  voiceToText = null,
+  onToggleVtt = null,
+  onOpenQrModal = null,
+  onShareApp = null,
+  shareLinkStatus = '',
+  activeChannel = '',
+  roomName = '',
+  isHost = false,
+  isPresentationMode = false,
+}) {
+  const [cameras, setCameras] = useState([]);
+  const [mics, setMics] = useState([]);
+  const [speakers, setSpeakers] = useState([]);
+  const [selectedCameraId, setSelectedCameraId] = useState('');
+  const [selectedMicId, setSelectedMicId] = useState('');
+  const [selectedSpeakerId, setSelectedSpeakerId] = useState('');
+  const [deviceNotice, setDeviceNotice] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    const loadDevices = async () => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
+        return;
+      }
+      try {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        if (cancelled) return;
+        const cams = list.filter((d) => d.kind === 'videoinput');
+        const audIns = list.filter((d) => d.kind === 'audioinput');
+        const audOuts = list.filter((d) => d.kind === 'audiooutput');
+        setCameras(cams);
+        setMics(audIns);
+        setSpeakers(audOuts);
+
+        const activeCam =
+          typeof room?.getActiveDevice === 'function' ? room.getActiveDevice('videoinput') : '';
+        const activeMic =
+          typeof room?.getActiveDevice === 'function' ? room.getActiveDevice('audioinput') : '';
+        const activeSpk =
+          typeof room?.getActiveDevice === 'function' ? room.getActiveDevice('audiooutput') : '';
+
+        setSelectedCameraId(
+          activeCam ||
+            localStorage.getItem('zoomau_camera_id') ||
+            cams[0]?.deviceId ||
+            ''
+        );
+        setSelectedMicId(
+          activeMic ||
+            localStorage.getItem('zoomau_mic_id') ||
+            audIns[0]?.deviceId ||
+            ''
+        );
+        setSelectedSpeakerId(
+          activeSpk ||
+            localStorage.getItem('zoomau_speaker_id') ||
+            audOuts[0]?.deviceId ||
+            ''
+        );
+      } catch {
+        // Biarkan kosong jika WebView tidak mengizinkan enumerateDevices
+      }
+    };
+
+    loadDevices();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, room]);
+
+  const handleDeviceChange = async (kind, deviceId) => {
+    setDeviceNotice('');
+    if (kind === 'videoinput') {
+      setSelectedCameraId(deviceId);
+      try {
+        localStorage.setItem('zoomau_camera_id', deviceId);
+      } catch {
+        // ignore storage errors
+      }
+    } else if (kind === 'audioinput') {
+      setSelectedMicId(deviceId);
+      try {
+        localStorage.setItem('zoomau_mic_id', deviceId);
+      } catch {
+        // ignore storage errors
+      }
+    } else if (kind === 'audiooutput') {
+      setSelectedSpeakerId(deviceId);
+      try {
+        localStorage.setItem('zoomau_speaker_id', deviceId);
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (inCall && room && typeof room.switchActiveDevice === 'function' && deviceId) {
+      try {
+        await room.switchActiveDevice(kind, deviceId);
+        const label =
+          kind === 'videoinput' ? 'Kamera' : kind === 'audioinput' ? 'Mikrofon' : 'Speaker';
+        setDeviceNotice(`${label} berhasil diperbarui.`);
+      } catch {
+        setDeviceNotice('Perangkat tidak didukung untuk diganti langsung di perangkat ini.');
+      }
+    } else {
+      setDeviceNotice('Pilihan perangkat disimpan.');
+    }
+  };
+
   if (!isOpen) return null;
 
+  const channelLabel = (normalizePhoneticChannel(activeChannel) || 'alpha').toUpperCase();
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
-        className="w-full max-w-md rounded-2xl p-5 shadow-2xl border flex flex-col gap-4 text-left"
+        className="w-full sm:max-w-lg max-h-[88dvh] rounded-t-3xl sm:rounded-2xl shadow-2xl border flex flex-col overflow-hidden text-left"
         style={{
           backgroundColor: 'var(--color-surface)',
           borderColor: 'var(--color-border)',
           color: 'var(--color-text)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
         }}
       >
-        <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: 'var(--color-border-subtle)' }}>
-          <div className="flex items-center gap-2">
-            <Palette className="w-5 h-5" style={{ color: 'var(--color-accent)' }} />
+        {/* Drag Handle (Mobile Bottom Sheet) */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+          <div
+            className="w-10 h-1 rounded-full opacity-40"
+            style={{ backgroundColor: 'var(--color-text-muted)' }}
+          />
+        </div>
+
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-5 py-3.5 border-b shrink-0"
+          style={{ borderColor: 'var(--color-border-subtle)' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center border shrink-0"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border)',
+              }}
+            >
+              <Settings className="w-4.5 h-4.5" style={{ color: 'var(--color-accent)' }} />
+            </div>
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-wider">PILIH TEMA TAMPILAN</h3>
-              <p className="text-[11px] opacity-75">4 Tema Instan ZoomAU · Simpan Otomatis</p>
+              <h3 className="text-sm font-bold tracking-wide">Pengaturan ZoomAU</h3>
+              <p className="text-[11px] opacity-75">
+                Tema, perangkat audio/video, tampilan & keamanan
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg border hover:opacity-80 transition cursor-pointer"
-            style={{ borderColor: 'var(--color-border-subtle)' }}
+            className="w-9 h-9 rounded-xl border flex items-center justify-center hover:opacity-80 transition cursor-pointer shrink-0"
+            style={{
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-border-subtle)',
+            }}
+            aria-label="Tutup Pengaturan"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {THEMES.map((t) => {
-            const isSelected = currentTheme === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  onSelectTheme(t.id);
-                  onClose();
-                }}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer relative flex flex-col justify-between ${
-                  isSelected ? 'ring-2 shadow-lg scale-[1.02]' : 'hover:opacity-90'
-                }`}
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+          {/* 1. PILIHAN TEMA (5 TEMA) */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+                <Palette className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                <span>Tema Tampilan</span>
+              </h4>
+              <span className="text-[10px] opacity-70">5 Tema · Simpan Otomatis</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {THEMES.map((t) => {
+                const isSelected = currentTheme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onSelectTheme(t.id)}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                      isSelected ? 'ring-2 shadow-md' : 'hover:opacity-90'
+                    }`}
+                    style={{
+                      backgroundColor: t.cardPreview,
+                      borderColor: isSelected ? t.accentColor : 'var(--color-border-subtle)',
+                      color: t.textColor,
+                      boxShadow: isSelected ? `0 0 12px ${t.accentColor}40` : undefined,
+                    }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-4 h-4 rounded-full border border-black/20 shrink-0 shadow-xs"
+                        style={{ backgroundColor: t.accentColor }}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{t.name}</div>
+                        <div className="text-[10px] opacity-75 truncate">{t.badge}</div>
+                      </div>
+                    </div>
+                    {isSelected && (
+                      <span
+                        className="w-5 h-5 rounded-full text-white flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: t.accentColor }}
+                      >
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 2. TAMPILAN RAPAT (GALERI / FOKUS) */}
+          {onChangeViewMode && (
+            <section
+              className="space-y-2.5 pt-4 border-t"
+              style={{ borderColor: 'var(--color-border-subtle)' }}
+            >
+              <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+                <Layout className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                <span>Tampilan Rapat</span>
+              </h4>
+              <div
+                className="grid grid-cols-2 gap-2 p-1 rounded-xl border"
                 style={{
-                  backgroundColor: t.cardPreview,
-                  borderColor: isSelected ? t.accentColor : 'var(--color-border-subtle)',
-                  color: t.textColor,
-                  boxShadow: isSelected ? `0 0 16px ${t.accentColor}35` : undefined,
+                  backgroundColor: 'var(--color-surface-subtle)',
+                  borderColor: 'var(--color-border-subtle)',
                 }}
               >
-                <div className="flex items-center justify-between w-full mb-1.5">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0 shadow-sm"
-                      style={{ backgroundColor: t.accentColor }}
-                    />
-                    <span className="text-xs font-bold">{t.name}</span>
-                  </div>
-                  {isSelected && (
-                    <span
-                      className="p-0.5 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: t.accentColor }}
-                    >
-                      <Check className="w-3 h-3 stroke-[3]" />
-                    </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeViewMode('speaker')}
+                  className="py-2.5 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  style={
+                    viewMode === 'speaker'
+                      ? {
+                          backgroundColor: 'var(--color-accent)',
+                          color: 'var(--color-accent-text)',
+                        }
+                      : { color: 'var(--color-text)' }
+                  }
+                >
+                  <Layout className="w-3.5 h-3.5" />
+                  <span>Fokus Pembicara</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeViewMode('gallery')}
+                  className="py-2.5 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  style={
+                    viewMode === 'gallery'
+                      ? {
+                          backgroundColor: 'var(--color-accent)',
+                          color: 'var(--color-accent-text)',
+                        }
+                      : { color: 'var(--color-text)' }
+                  }
+                >
+                  <Grid className="w-3.5 h-3.5" />
+                  <span>Galeri Peserta</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* 3. PENGATURAN PERANGKAT (KAMERA, MIKROFON, SPEAKER) */}
+          <section
+            className="space-y-2.5 pt-4 border-t"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+          >
+            <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+              <Camera className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+              <span>Perangkat Audio & Video</span>
+            </h4>
+            <div className="space-y-2.5">
+              <div>
+                <label className="text-[11px] font-semibold opacity-80 flex items-center gap-1.5 mb-1">
+                  <Video className="w-3.5 h-3.5" /> Kamera
+                </label>
+                <select
+                  value={selectedCameraId}
+                  onChange={(e) => handleDeviceChange('videoinput', e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border text-xs outline-none cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--color-input-bg)',
+                    borderColor: 'var(--color-input-border)',
+                    color: 'var(--color-input-text)',
+                  }}
+                >
+                  {cameras.length === 0 ? (
+                    <option value="">Kamera Bawaan Perangkat</option>
+                  ) : (
+                    cameras.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `Kamera ${idx + 1}`}
+                      </option>
+                    ))
                   )}
-                </div>
-                <p className="text-[10px] leading-relaxed opacity-75">{t.desc}</p>
-              </button>
-            );
-          })}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold opacity-80 flex items-center gap-1.5 mb-1">
+                  <Mic className="w-3.5 h-3.5" /> Mikrofon
+                </label>
+                <select
+                  value={selectedMicId}
+                  onChange={(e) => handleDeviceChange('audioinput', e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border text-xs outline-none cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--color-input-bg)',
+                    borderColor: 'var(--color-input-border)',
+                    color: 'var(--color-input-text)',
+                  }}
+                >
+                  {mics.length === 0 ? (
+                    <option value="">Mikrofon Bawaan Perangkat</option>
+                  ) : (
+                    mics.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `Mikrofon ${idx + 1}`}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold opacity-80 flex items-center gap-1.5 mb-1">
+                  <Volume2 className="w-3.5 h-3.5" /> Speaker / Audio Output
+                </label>
+                <select
+                  value={selectedSpeakerId}
+                  onChange={(e) => handleDeviceChange('audiooutput', e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border text-xs outline-none cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--color-input-bg)',
+                    borderColor: 'var(--color-input-border)',
+                    color: 'var(--color-input-text)',
+                  }}
+                >
+                  {speakers.length === 0 ? (
+                    <option value="">Speaker Bawaan Sistem</option>
+                  ) : (
+                    speakers.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `Speaker ${idx + 1}`}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              {deviceNotice && (
+                <p className="text-[11px] font-medium text-emerald-400 flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{deviceNotice}</span>
+                </p>
+              )}
+            </div>
+          </section>
+
+          {/* 4. FITUR RAPAT (REKAM & VTT) — SAAT DI DALAM RAPAT */}
+          {inCall && (audioRecorder || onToggleVtt) && (
+            <section
+              className="space-y-2.5 pt-4 border-t"
+              style={{ borderColor: 'var(--color-border-subtle)' }}
+            >
+              <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+                <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                <span>Fitur Rapat</span>
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {audioRecorder && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (audioRecorder.isRecording) {
+                        audioRecorder.stopRecording();
+                      } else {
+                        audioRecorder.startRecording();
+                      }
+                    }}
+                    className={`p-3 rounded-xl border flex items-center gap-2.5 text-left transition cursor-pointer ${
+                      audioRecorder.isRecording
+                        ? 'bg-red-600 border-red-500 text-white shadow-md'
+                        : 'hover:opacity-85'
+                    }`}
+                    style={
+                      !audioRecorder.isRecording
+                        ? {
+                            backgroundColor: 'var(--color-surface-subtle)',
+                            borderColor: 'var(--color-border-subtle)',
+                            color: 'var(--color-text)',
+                          }
+                        : undefined
+                    }
+                  >
+                    {audioRecorder.isRecording ? (
+                      <Square className="w-4.5 h-4.5 fill-current shrink-0" />
+                    ) : (
+                      <Disc className="w-4.5 h-4.5 shrink-0" style={{ color: 'var(--color-accent)' }} />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold">
+                        {audioRecorder.isRecording
+                          ? `Hentikan (${audioRecorder.durationText})`
+                          : 'Rekam Audio Rapat'}
+                      </div>
+                      <div className="text-[10px] opacity-75">Opus hemat 28 kbps</div>
+                    </div>
+                  </button>
+                )}
+
+                {onToggleVtt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleVtt();
+                      onClose();
+                    }}
+                    className={`p-3 rounded-xl border flex items-center gap-2.5 text-left transition cursor-pointer ${
+                      voiceToText?.isListening
+                        ? 'bg-cyan-600/20 border-cyan-400 text-cyan-300'
+                        : 'hover:opacity-85'
+                    }`}
+                    style={
+                      !voiceToText?.isListening
+                        ? {
+                            backgroundColor: 'var(--color-surface-subtle)',
+                            borderColor: 'var(--color-border-subtle)',
+                            color: 'var(--color-text)',
+                          }
+                        : undefined
+                    }
+                  >
+                    <FileText
+                      className="w-4.5 h-4.5 shrink-0"
+                      style={{
+                        color: voiceToText?.isListening ? undefined : 'var(--color-accent)',
+                      }}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold">Transkrip Suara (VTT)</div>
+                      <div className="text-[10px] opacity-75">
+                        {voiceToText?.isListening ? 'Sedang aktif · id-ID' : 'Buka panel transkrip'}
+                      </div>
+                    </div>
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* 5. INFO KEAMANAN & UNGGAH/BAGIKAN */}
+          <section
+            className="space-y-2.5 pt-4 border-t"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+          >
+            <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+              <Shield className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+              <span>Keamanan Koneksi & Undangan</span>
+            </h4>
+            <div
+              className="p-3 rounded-xl border space-y-1.5 text-[11px]"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border-subtle)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="opacity-75">Protokol Enkripsi</span>
+                <span className="font-bold text-emerald-400">WSS TLS 1.3 · SRTP 256-bit</span>
+              </div>
+              {inCall && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="opacity-75">Channel Aktif</span>
+                    <span className="font-bold" style={{ color: 'var(--color-accent)' }}>
+                      {channelLabel} {isHost ? '· HOST' : ''}
+                    </span>
+                  </div>
+                  {roomName && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="opacity-75">Ruang Rapat</span>
+                      <span className="font-mono font-semibold truncate max-w-[190px]">
+                        {roomName}
+                      </span>
+                    </div>
+                  )}
+                  {isPresentationMode && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="opacity-75">Mode Audio</span>
+                      <span className="font-bold text-amber-300">Presentasi (Bebas-Echo)</span>
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="opacity-75">Keamanan Data/File</span>
+                <span className="opacity-85 font-semibold">AES-256-GCM (Opsional)</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {onShareApp && (
+                <button
+                  type="button"
+                  onClick={onShareApp}
+                  className="py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs active:scale-98"
+                  style={{
+                    backgroundColor: 'var(--color-accent)',
+                    color: 'var(--color-accent-text)',
+                  }}
+                >
+                  {shareLinkStatus ? (
+                    <>
+                      <Check className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{shareLinkStatus}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-4 h-4 shrink-0" />
+                      <span>Bagikan Aplikasi</span>
+                    </>
+                  )}
+                </button>
+              )}
+              {inCall && onOpenQrModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenQrModal();
+                  }}
+                  className="py-2.5 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer hover:opacity-85 active:scale-98"
+                  style={{
+                    backgroundColor: 'var(--color-surface-subtle)',
+                    borderColor: 'var(--color-border)',
+                    color: 'var(--color-text)',
+                  }}
+                >
+                  <QrCode className="w-4 h-4 shrink-0" style={{ color: 'var(--color-accent)' }} />
+                  <span>QR Code Undangan</span>
+                </button>
+              )}
+            </div>
+          </section>
         </div>
 
-        <div className="pt-2 border-t flex justify-end" style={{ borderColor: 'var(--color-border-subtle)' }}>
+        {/* Footer */}
+        <div
+          className="px-5 py-3 border-t flex justify-end shrink-0"
+          style={{ borderColor: 'var(--color-border-subtle)' }}
+        >
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition cursor-pointer active:scale-95"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition cursor-pointer active:scale-95"
             style={{
-              backgroundColor: 'var(--color-accent)',
-              color: 'var(--color-accent-text)',
+              backgroundColor: 'var(--color-surface-hover)',
+              color: 'var(--color-text)',
             }}
           >
-            SELESAI
+            Selesai
           </button>
         </div>
       </div>
@@ -1302,17 +1855,12 @@ function InCallHeaderBar({
   isHost,
   isPresentationMode,
   participantName,
-  onOpenQrModal,
   recordingState,
   voiceState,
-  viewMode,
-  onToggleViewMode,
-  onOpenThemeModal,
-  onOpenParticipantsModal,
+  onOpenSettings,
 }) {
   const connectionState = useConnectionState();
-  const participants = useParticipants();
-  const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
+  const { localParticipant } = useLocalParticipant();
 
   const stateLabel = {
     [ConnectionState.Connected]: 'TERHUBUNG',
@@ -1403,49 +1951,8 @@ function InCallHeaderBar({
         </div>
       </div>
 
-      {/* Controls & Quick Actions */}
+      {/* Controls & Quick Actions — Bersih dengan 1 Tombol Pengaturan */}
       <div className="flex items-center gap-1.5 sm:gap-2 ml-auto shrink-0">
-        {/* Tombol Alih Tampilan (Speaker View ⇄ Gallery View) */}
-        <button
-          type="button"
-          onClick={onToggleViewMode}
-          className="px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-80 shadow-xs"
-          style={{
-            backgroundColor: 'var(--color-surface)',
-            borderColor: 'var(--color-border)',
-            color: 'var(--color-text)',
-          }}
-          title={viewMode === 'speaker' ? 'Ganti ke Tampilan Galeri (Grid)' : 'Ganti ke Tampilan Pembicara (Speaker)'}
-        >
-          {viewMode === 'speaker' ? (
-            <>
-              <Grid className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
-              <span className="hidden sm:inline">Galeri</span>
-            </>
-          ) : (
-            <>
-              <Layout className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
-              <span className="hidden sm:inline">Pembicara</span>
-            </>
-          )}
-        </button>
-
-        {/* Tombol Tema */}
-        <button
-          type="button"
-          onClick={onOpenThemeModal}
-          className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-80 shadow-xs"
-          style={{
-            backgroundColor: 'var(--color-surface)',
-            borderColor: 'var(--color-border)',
-            color: 'var(--color-text)',
-          }}
-          title="Ubah Tema Warna (Loreng, Tactical, Biru, Pink)"
-        >
-          <Palette className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
-          <span className="hidden md:inline">Tema</span>
-        </button>
-
         {/* Indikator Sinyal */}
         {localParticipant && (
           <ParticipantContextIfNeeded participant={localParticipant}>
@@ -1462,20 +1969,23 @@ function InCallHeaderBar({
           </ParticipantContextIfNeeded>
         )}
 
-        {/* QR Code Deep Link */}
+        {/* Satu Tombol Pengaturan (Gear Icon) */}
         <button
           type="button"
-          onClick={onOpenQrModal}
-          className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition cursor-pointer hover:opacity-80"
+          onClick={onOpenSettings}
+          className="relative px-2.5 py-1.5 min-h-[36px] rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
           style={{
             backgroundColor: 'var(--color-surface)',
             borderColor: 'var(--color-border)',
             color: 'var(--color-text)',
           }}
-          title="Tampilkan QR Code Undangan Rapat"
+          title="Pengaturan (Tema, Perangkat, Tampilan, Rekam, VTT, Keamanan)"
         >
-          <QrCode className="w-3.5 h-3.5" />
-          <span className="hidden lg:inline">QR</span>
+          <Settings className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
+          <span className="hidden sm:inline">Pengaturan</span>
+          {(recordingState?.isRecording || voiceState?.isListening) && (
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-black/40 animate-pulse" />
+          )}
         </button>
       </div>
     </header>
@@ -1484,9 +1994,8 @@ function InCallHeaderBar({
 
 /**
  * ============================================================================
- * 1 FLOATING BOTTOM BAR BERGAYA ZOOM (9 KONTROL UTAMA + TOUCH TARGET >= 44PX)
- * Tombol kontrol utama memakai ikon besar + label singkat 1 kata:
- * (Mic, Kamera, Flip, Rekam, VTT, Chat, Peserta, Tema, Keluar)
+ * 1 FLOATING BOTTOM BAR BERGAYA ZOOM (8 KONTROL UTAMA RINGKAS + TOUCH TARGET >= 44PX)
+ * Mic, Kamera, Flip, Layar/Chrome, Chat, Peserta, Pengaturan, Keluar
  * ============================================================================
  */
 function FloatingZoomControlBar({
@@ -1500,23 +2009,20 @@ function FloatingZoomControlBar({
   presentationChromeUrl,
   onOpenChromePresentation,
   isPresentationMode,
-  isMobileDevice,
   onSwitchCamera,
   isSwitchingCamera,
-  audioRecorder,
-  voiceToText,
-  onToggleVtt,
+  hasActiveFeature = false,
   isChatOpen,
   onToggleChat,
   unreadChatCount,
   participantsCount,
   onOpenParticipants,
-  onOpenThemeModal,
+  onOpenSettings,
   onLeaveCall,
 }) {
   return (
     <div
-      className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-4xl w-[calc(100%-16px)] sm:w-auto px-2 sm:px-4 py-2 rounded-2xl shadow-2xl border flex items-center justify-between sm:justify-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar"
+      className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-3xl w-[calc(100%-16px)] sm:w-auto px-2 sm:px-3.5 py-2 rounded-2xl shadow-2xl border flex items-center justify-between sm:justify-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar"
       style={{
         backgroundColor: 'var(--color-bar-bg)',
         borderColor: 'var(--color-bar-border)',
@@ -1529,7 +2035,7 @@ function FloatingZoomControlBar({
       <button
         type="button"
         onClick={onToggleMic}
-        className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+        className={`min-w-[44px] min-h-[46px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
           !isMicOn
             ? 'bg-red-600/90 hover:bg-red-600 text-white shadow-sm'
             : 'hover:opacity-85'
@@ -1549,7 +2055,7 @@ function FloatingZoomControlBar({
       <button
         type="button"
         onClick={onToggleCam}
-        className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+        className={`min-w-[44px] min-h-[46px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
           !isCamOn
             ? 'bg-red-600/90 hover:bg-red-600 text-white shadow-sm'
             : 'hover:opacity-85'
@@ -1565,12 +2071,25 @@ function FloatingZoomControlBar({
         <span className="text-[10px] font-bold tracking-tight">Kamera</span>
       </button>
 
-      {/* BERBAGI LAYAR / PRESENTASI VIA CHROME */}
+      {/* 3. FLIP (PINDAH KAMERA DEPAN/BELAKANG) */}
+      <button
+        type="button"
+        onClick={onSwitchCamera}
+        disabled={isSwitchingCamera}
+        className="min-w-[44px] min-h-[46px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85 disabled:opacity-50"
+        style={{ color: 'var(--color-text)' }}
+        title="Ganti Kamera Depan / Belakang"
+      >
+        <SwitchCamera className={`w-5 h-5 shrink-0 ${isSwitchingCamera ? 'animate-spin' : ''}`} />
+        <span className="text-[10px] font-bold tracking-tight">Flip</span>
+      </button>
+
+      {/* 4. LAYAR / SHARE SCREEN ATAU PRESENTASI VIA CHROME */}
       {canShareScreen ? (
         <button
           type="button"
           onClick={onToggleScreenShare}
-          className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          className={`min-w-[44px] min-h-[46px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
             isScreenShareOn
               ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-400/70 shadow-sm'
               : isPresentationMode
@@ -1597,7 +2116,7 @@ function FloatingZoomControlBar({
           target="_blank"
           rel="noopener noreferrer"
           onClick={onOpenChromePresentation}
-          className="min-w-[52px] min-h-[48px] sm:min-w-[60px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 bg-blue-600/90 hover:bg-blue-500 text-white shadow-sm"
+          className="min-w-[48px] min-h-[46px] sm:min-w-[58px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 bg-blue-600/90 hover:bg-blue-500 text-white shadow-sm"
           title="Presentasi via Chrome (Bebas-Echo — Mic Chrome dimatikan otomatis)"
         >
           <ExternalLink className="w-5 h-5 shrink-0" />
@@ -1605,76 +2124,12 @@ function FloatingZoomControlBar({
         </a>
       )}
 
-      {/* 3. FLIP (PINDAH KAMERA DEPAN/BELAKANG) */}
-      <button
-        type="button"
-        onClick={onSwitchCamera}
-        disabled={isSwitchingCamera}
-        className="min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85 disabled:opacity-50"
-        style={{ color: 'var(--color-text)' }}
-        title="Ganti Kamera Depan / Belakang"
-      >
-        <SwitchCamera className={`w-5 h-5 shrink-0 ${isSwitchingCamera ? 'animate-spin' : ''}`} />
-        <span className="text-[10px] font-bold tracking-tight">Flip</span>
-      </button>
-
-      {/* 4. REKAM (AUDIO RAPAT OPUS RINGAN 28 KBPS) */}
-      <button
-        type="button"
-        onClick={
-          audioRecorder.isRecording
-            ? audioRecorder.stopRecording
-            : audioRecorder.startRecording
-        }
-        className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
-          audioRecorder.isRecording
-            ? 'bg-red-600 hover:bg-red-500 text-white animate-pulse shadow-md'
-            : 'hover:opacity-85'
-        }`}
-        style={!audioRecorder.isRecording ? { color: 'var(--color-text)' } : undefined}
-        title={
-          audioRecorder.isRecording
-            ? 'Hentikan Rekam Audio & Simpan Berkas'
-            : 'Mulai Rekam Audio Rapat (Bitrate Rendah 28 kbps Opus)'
-        }
-      >
-        {audioRecorder.isRecording ? (
-          <Square className="w-4 h-4 fill-current shrink-0" />
-        ) : (
-          <Disc className="w-5 h-5 shrink-0" />
-        )}
-        <span className="text-[10px] font-bold tracking-tight">
-          {audioRecorder.isRecording ? audioRecorder.durationText : 'Rekam'}
-        </span>
-      </button>
-
-      {/* 5. VTT (VOICE-TO-TEXT BAHASA INDONESIA) */}
-      <button
-        type="button"
-        onClick={onToggleVtt}
-        className={`relative min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
-          voiceToText.isListening
-            ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-400/50 shadow-sm'
-            : 'hover:opacity-85'
-        }`}
-        style={!voiceToText.isListening ? { color: 'var(--color-text)' } : undefined}
-        title="Buka Transkrip Suara (Voice-to-Text id-ID)"
-      >
-        <FileText className="w-5 h-5 shrink-0" />
-        <span className="text-[10px] font-bold tracking-tight">VTT</span>
-        {voiceToText.isListening && (
-          <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-        )}
-      </button>
-
-      {/* 6. CHAT */}
+      {/* 5. CHAT */}
       <button
         type="button"
         onClick={onToggleChat}
-        className={`relative min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
-          isChatOpen
-            ? 'border shadow-sm'
-            : 'hover:opacity-85'
+        className={`relative min-w-[44px] min-h-[46px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          isChatOpen ? 'border shadow-sm' : 'hover:opacity-85'
         }`}
         style={{
           color: 'var(--color-text)',
@@ -1695,11 +2150,11 @@ function FloatingZoomControlBar({
         )}
       </button>
 
-      {/* 7. PESERTA */}
+      {/* 6. PESERTA */}
       <button
         type="button"
         onClick={onOpenParticipants}
-        className="min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85"
+        className="min-w-[44px] min-h-[46px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85"
         style={{ color: 'var(--color-text)' }}
         title="Daftar Peserta & Status Telemetri GPS"
       >
@@ -1715,23 +2170,26 @@ function FloatingZoomControlBar({
         <span className="text-[10px] font-bold tracking-tight">Peserta</span>
       </button>
 
-      {/* 8. TEMA */}
+      {/* 7. PENGATURAN (SATU TOMBOL TERPADU) */}
       <button
         type="button"
-        onClick={onOpenThemeModal}
-        className="min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85"
+        onClick={onOpenSettings}
+        className="relative min-w-[48px] min-h-[46px] sm:min-w-[60px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85"
         style={{ color: 'var(--color-text)' }}
-        title="Ganti Tema Warna (Loreng, Tactical, Biru, Pink)"
+        title="Pengaturan (Tema, Perangkat, Tampilan, Rekam, VTT, Keamanan)"
       >
-        <Palette className="w-5 h-5 shrink-0" style={{ color: 'var(--color-accent)' }} />
-        <span className="text-[10px] font-bold tracking-tight">Tema</span>
+        <Settings className="w-5 h-5 shrink-0" style={{ color: 'var(--color-accent)' }} />
+        <span className="text-[10px] font-bold tracking-tight">Atur</span>
+        {hasActiveFeature && (
+          <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+        )}
       </button>
 
-      {/* 9. KELUAR (TOMBOL MERAH KHAS ZOOM) */}
+      {/* 8. KELUAR (TOMBOL MERAH KHAS ZOOM) */}
       <button
         type="button"
         onClick={onLeaveCall}
-        className="min-w-[52px] min-h-[48px] sm:min-w-[62px] sm:min-h-[50px] px-2.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white flex flex-col items-center justify-center gap-0.5 shadow-md transition-all cursor-pointer active:scale-95"
+        className="min-w-[48px] min-h-[46px] sm:min-w-[60px] sm:min-h-[50px] px-2 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white flex flex-col items-center justify-center gap-0.5 shadow-md transition-all cursor-pointer active:scale-95"
         title="Tinggalkan Rapat"
       >
         <PhoneOff className="w-5 h-5 shrink-0" />
@@ -1757,7 +2215,12 @@ function InCallWorkspace({
   localGps,
   onLeave,
   onOpenQrModal,
-  onOpenThemeModal,
+  currentTheme,
+  onSelectTheme,
+  defaultViewMode = 'speaker',
+  onChangeDefaultViewMode,
+  onShareApp,
+  shareLinkStatus,
 }) {
   const room = useRoomContext();
   const participants = useParticipants();
@@ -1771,7 +2234,7 @@ function InCallWorkspace({
   const [chromeShareCopied, setChromeShareCopied] = useState(false);
 
   // Mode Tampilan: 'speaker' (Default Zoom: 1 Besar di Tengah + Ribbon Thumbnail) atau 'gallery' (Grid Multi-Tile)
-  const [viewMode, setViewMode] = useState('speaker');
+  const [viewMode, setViewMode] = useState(defaultViewMode || 'speaker');
   const [pinnedParticipantId, setPinnedParticipantId] = useState(null);
 
   // Pagination Gallery View
@@ -1783,6 +2246,15 @@ function InCallWorkspace({
   const [showParticipantsModal, setShowParticipantsModal] = useState(false);
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
+  const [showSettingsSheet, setShowSettingsSheet] = useState(false);
+
+  const handleViewModeChange = useCallback(
+    (nextMode) => {
+      setViewMode(nextMode);
+      if (onChangeDefaultViewMode) onChangeDefaultViewMode(nextMode);
+    },
+    [onChangeDefaultViewMode]
+  );
 
   // Hook Rekam Audio Rapat Hemat Ukuran File (Opus 28 kbps)
   const audioRecorder = useMeetingAudioRecorder({ roomName, room });
@@ -2130,15 +2602,9 @@ function InCallWorkspace({
         isHost={isHost}
         isPresentationMode={isPresentationMode}
         participantName={participantName}
-        onOpenQrModal={onOpenQrModal}
         recordingState={audioRecorder}
         voiceState={voiceToText}
-        viewMode={viewMode}
-        onToggleViewMode={() =>
-          setViewMode((prev) => (prev === 'speaker' ? 'gallery' : 'speaker'))
-        }
-        onOpenThemeModal={onOpenThemeModal}
-        onOpenParticipantsModal={() => setShowParticipantsModal(true)}
+        onOpenSettings={() => setShowSettingsSheet(true)}
       />
 
       {/* BANNER MODE PRESENTASI BEBAS-ECHO */}
@@ -2311,7 +2777,7 @@ function InCallWorkspace({
         )}
       </div>
 
-      {/* 3. FLOATING BOTTOM BAR BERGAYA ZOOM (9 KONTROL UTAMA) */}
+      {/* 3. FLOATING BOTTOM BAR BERGAYA ZOOM (8 KONTROL RINGKAS) */}
       <FloatingZoomControlBar
         isMicOn={isMicrophoneEnabled}
         onToggleMic={toggleMic}
@@ -2323,19 +2789,37 @@ function InCallWorkspace({
         presentationChromeUrl={presentationChromeUrl}
         onOpenChromePresentation={handleOpenChromePresentation}
         isPresentationMode={isPresentationMode}
-        isMobileDevice={isMobileDevice}
         onSwitchCamera={handleSwitchCamera}
         isSwitchingCamera={isSwitchingCamera}
-        audioRecorder={audioRecorder}
-        voiceToText={voiceToText}
-        onToggleVtt={() => setIsTranscriptOpen((prev) => !prev)}
+        hasActiveFeature={Boolean(audioRecorder.isRecording || voiceToText.isListening)}
         isChatOpen={isChatOpen}
         onToggleChat={() => setIsChatOpen((prev) => !prev)}
         unreadChatCount={unreadChatCount}
         participantsCount={participants.length}
         onOpenParticipants={() => setShowParticipantsModal(true)}
-        onOpenThemeModal={onOpenThemeModal}
+        onOpenSettings={() => setShowSettingsSheet(true)}
         onLeaveCall={onLeave}
+      />
+
+      <SettingsSheetModal
+        isOpen={showSettingsSheet}
+        onClose={() => setShowSettingsSheet(false)}
+        currentTheme={currentTheme}
+        onSelectTheme={onSelectTheme}
+        viewMode={viewMode}
+        onChangeViewMode={handleViewModeChange}
+        inCall={true}
+        room={room}
+        audioRecorder={audioRecorder}
+        voiceToText={voiceToText}
+        onToggleVtt={() => setIsTranscriptOpen((prev) => !prev)}
+        onOpenQrModal={onOpenQrModal}
+        onShareApp={onShareApp}
+        shareLinkStatus={shareLinkStatus}
+        activeChannel={activeChannel}
+        roomName={roomName}
+        isHost={isHost}
+        isPresentationMode={isPresentationMode}
       />
 
       {/* OVERLAY / DRAWER / MODAL */}
@@ -3570,10 +4054,26 @@ export default function App() {
     []
   );
 
-  // Modals
+  // Modals & Preferensi Tampilan
   const [showQrModal, setShowQrModal] = useState(false);
-  const [showThemeModal, setShowThemeModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [shareLinkStatus, setShareLinkStatus] = useState('');
+  const [defaultViewMode, setDefaultViewMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('zoomau_view_mode') || 'speaker';
+    }
+    return 'speaker';
+  });
+  const handleChangeDefaultViewMode = useCallback((nextMode) => {
+    setDefaultViewMode(nextMode);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('zoomau_view_mode', nextMode);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
 
   // Hook Geolocation
   const localGps = useTacticalGpsLocation();
@@ -3678,35 +4178,55 @@ export default function App() {
       !(inviteKey && (!inviteChannel || inviteChannel === selectedChannel))
   );
 
-  // Bagikan Link Rapat
+  // Bagikan Aplikasi / APK / Undangan Rapat (Web Share API + Salin Clipboard Otomatis)
   const handleShareVtcLink = useCallback(async () => {
-    if (!deepLinkUrl) return;
+    const shareUrl =
+      appState === 'IN_CALL'
+        ? deepLinkUrl || API_BASE_URL
+        : getExternalWebOrigin() || API_BASE_URL;
+
+    const channelInfo = `CHANNEL: ${cleanChannelParam.toUpperCase()}`;
+    const shareText =
+      appState === 'IN_CALL'
+        ? `ZoomAU DISKOMLEKAU — Undangan Rapat\n${channelInfo} · Room: ${cleanRoomParam}${
+            cleanSessionKeyParam ? `\nKunci Sesi: ${cleanSessionKeyParam}` : ''
+          }\nSandi: ${cleanSandiParam}\nTautan: ${shareUrl}`
+        : `ZoomAU DISKOMLEKAU — Aplikasi Video Konferensi & Rapat Taktis.\nBuka / pasang aplikasi melalui tautan:\n${shareUrl}${
+            cleanChannelParam ? `\n${channelInfo} · Room: ${cleanRoomParam}` : ''
+          }`;
 
     const sharePayload = {
       title: 'ZoomAU DISKOMLEKAU',
-      text: `Undangan Rapat ZoomAU — CHANNEL: ${cleanChannelParam.toUpperCase()} · Room: ${cleanRoomParam} | Sandi: ${cleanSandiParam}`,
-      url: deepLinkUrl,
+      text: shareText,
+      url: shareUrl,
     };
 
+    const showCopiedNotice = () => {
+      setShareLinkStatus('Tautan siap dibagikan & disalin!');
+      setTimeout(() => setShareLinkStatus(''), 3200);
+    };
+
+    // Panggil Web Share API terlebih dahulu dalam user-gesture agar share sheet asli Android langsung terbuka
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      let aborted = false;
       try {
         await navigator.share(sharePayload);
-        setShareLinkStatus('DIBAGIKAN!');
-        setTimeout(() => setShareLinkStatus(''), 2500);
-        return;
       } catch (err) {
-        if (err?.name === 'AbortError') return;
+        if (err?.name === 'AbortError') aborted = true;
       }
+      await copyTextWithFallback(shareText);
+      if (!aborted) showCopiedNotice();
+      return;
     }
 
-    try {
-      await navigator.clipboard.writeText(deepLinkUrl);
-      setShareLinkStatus('LINK TERSALIN!');
-      setTimeout(() => setShareLinkStatus(''), 2500);
-    } catch {
+    // Fallback PC / browser tanpa Web Share API: langsung salin ke clipboard
+    const copied = await copyTextWithFallback(shareText);
+    if (copied) {
+      showCopiedNotice();
+    } else {
       setShowQrModal(true);
     }
-  }, [deepLinkUrl, cleanChannelParam, cleanRoomParam, cleanSandiParam]);
+  }, [appState, deepLinkUrl, cleanChannelParam, cleanRoomParam, cleanSessionKeyParam, cleanSandiParam]);
 
   // Request Token & Masuk Ruang Rapat (dengan isolasi channel & auto-lock sessionKey)
   const requestTokenAndJoin = useCallback(
@@ -4132,23 +4652,21 @@ export default function App() {
               </div>
             </div>
 
-            {/* Quick Actions Header */}
+            {/* Quick Actions Header — Satu Tombol Pengaturan + Instal + Bagikan */}
             <div className="flex items-center gap-2 shrink-0">
-              {/* Tombol Pemilih 4 Tema */}
               <button
                 type="button"
-                onClick={() => setShowThemeModal(true)}
-                className="px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
+                onClick={() => setShowSettingsModal(true)}
+                className="px-2.5 py-1.5 min-h-[36px] rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
                 style={{
                   backgroundColor: 'var(--color-surface)',
                   borderColor: 'var(--color-border)',
                   color: 'var(--color-text)',
                 }}
-                title="Pilih 4 Tema Tampilan Instan"
+                title="Pengaturan (Tema, Perangkat, Tampilan, Keamanan)"
               >
-                <Palette className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
-                <span className="hidden sm:inline">Tema:</span>
-                <span className="capitalize">{THEMES.find((t) => t.id === theme)?.badge || 'Tema'}</span>
+                <Settings className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
+                <span className="hidden sm:inline">Pengaturan</span>
               </button>
 
               <PWAInstallButton />
@@ -4156,23 +4674,23 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleShareVtcLink}
-                className="px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold uppercase flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
+                className="px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
                 style={{
                   backgroundColor: 'var(--color-surface)',
                   borderColor: 'var(--color-border)',
                   color: 'var(--color-text)',
                 }}
-                title="Bagikan Tautan Undangan Rapat"
+                title="Share APK / Bagikan Aplikasi & Tautan"
               >
                 {shareLinkStatus ? (
                   <>
-                    <Check className="w-4 h-4 text-emerald-500" />
-                    <span>{shareLinkStatus}</span>
+                    <Check className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span className="hidden sm:inline">Disalin</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-4 h-4" />
-                    <span className="hidden md:inline">BAGIKAN</span>
+                    <Share2 className="w-4 h-4 shrink-0" />
+                    <span className="hidden md:inline">Share APK</span>
                   </>
                 )}
               </button>
@@ -4627,17 +5145,44 @@ export default function App() {
             localGps={localGps}
             onLeave={handleLeaveCall}
             onOpenQrModal={() => setShowQrModal(true)}
-            onOpenThemeModal={() => setShowThemeModal(true)}
+            currentTheme={theme}
+            onSelectTheme={setTheme}
+            defaultViewMode={defaultViewMode}
+            onChangeDefaultViewMode={handleChangeDefaultViewMode}
+            onShareApp={handleShareVtcLink}
+            shareLinkStatus={shareLinkStatus}
           />
         </LiveKitRoom>
       )}
 
-      {/* MODAL PILIH 4 TEMA INSTAN */}
-      <ThemeSelectorModal
-        isOpen={showThemeModal}
-        onClose={() => setShowThemeModal(false)}
+      {/* NOTIFIKASI TOAST BAGIKAN TAUTAN */}
+      {shareLinkStatus && (
+        <div
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl border shadow-2xl flex items-center gap-2 text-xs font-bold pointer-events-none"
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderColor: 'var(--color-accent)',
+            color: 'var(--color-text)',
+          }}
+        >
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{shareLinkStatus}</span>
+        </div>
+      )}
+
+      {/* PANEL PENGATURAN TERPADU (LOBBY) */}
+      <SettingsSheetModal
+        isOpen={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
         currentTheme={theme}
         onSelectTheme={setTheme}
+        viewMode={defaultViewMode}
+        onChangeViewMode={handleChangeDefaultViewMode}
+        inCall={false}
+        onShareApp={handleShareVtcLink}
+        shareLinkStatus={shareLinkStatus}
+        activeChannel={selectedChannel}
+        roomName={cleanRoomParam}
       />
 
       {/* MODAL QR CODE UNDANGAN DEEP LINK */}

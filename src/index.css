@@ -2,7 +2,7 @@
 @import "@livekit/components-styles";
 
 /* ============================================================================
- * 4 TEMA INSTAN ZOOMAU (LORENG MILITER, TACTICAL BLACK, BIRU PUTIH, PINK)
+ * 5 TEMA INSTAN ZOOMAU (LORENG MILITER, TACTICAL BLACK, BIRU PUTIH, PINK, GREY STONE)
  * Disimpan otomatis di localStorage dan diaplikasikan via CSS Variables (:root / [data-theme])
  * ============================================================================ */
 
@@ -113,6 +113,33 @@
   --color-input-border: rgba(251, 207, 232, 1);
   --color-input-text: #4c0519;
   --theme-id: "pink";
+}
+
+[data-theme="greystone"] {
+  --color-bg: #2B2F36;
+  --color-bg-secondary: #23272D;
+  --color-bg-gradient: linear-gradient(180deg, #323740 0%, #2B2F36 100%);
+  --color-surface: #373C44;
+  --color-surface-hover: #414751;
+  --color-surface-subtle: #2F343C;
+  --color-border: #4B525C;
+  --color-border-subtle: rgba(243, 244, 246, 0.12);
+  --color-text: #F3F4F6;
+  --color-text-muted: #CBD5E1;
+  --color-accent: #6B8299;
+  --color-accent-hover: #94A3B8;
+  --color-accent-text: #F3F4F6;
+  --color-bar-bg: rgba(43, 47, 54, 0.94);
+  --color-bar-border: #4B525C;
+  --color-tile-bg: #23272D;
+  --color-tile-border: #4B525C;
+  --color-speaking: #94A3B8;
+  --color-badge-bg: rgba(107, 130, 153, 0.25);
+  --color-badge-text: #E2E8F0;
+  --color-input-bg: #2F343C;
+  --color-input-border: #4B525C;
+  --color-input-text: #F3F4F6;
+  --theme-id: "greystone";
 }
 
 @layer base {
