@@ -2,169 +2,170 @@
 @import "@livekit/components-styles";
 
 /* ============================================================================
- * 6 TEMA INSTAN ZOOMAU (LORENG MILITER, TACTICAL BLACK, BIRU PUTIH, PINK, GREY STONE, EMERALD GOLD)
+ * 6 TEMA GRADASI MONOKROMATIK ZOOMAU
+ * (LORENG MILITER, TACTICAL BLACK, BIRU PUTIH, PINK, GREY STONE, EMERALD GOLD)
  * Disimpan otomatis di localStorage dan diaplikasikan via CSS Variables (:root / [data-theme])
  * ============================================================================ */
 
 :root,
 [data-theme="tactical"] {
-  --color-bg: #0b0f14;
-  --color-bg-secondary: #121820;
-  --color-bg-gradient: linear-gradient(180deg, #151b23 0%, #0b0f14 100%);
-  --color-surface: #161f2c;
-  --color-surface-hover: #1e293b;
-  --color-surface-subtle: #101722;
-  --color-border: rgba(239, 68, 68, 0.28);
-  --color-border-subtle: rgba(255, 255, 255, 0.08);
-  --color-text: #f8fafc;
-  --color-text-muted: #94a3b8;
-  --color-accent: #ef4444;
-  --color-accent-hover: #dc2626;
-  --color-accent-text: #ffffff;
-  --color-bar-bg: rgba(15, 23, 34, 0.94);
-  --color-bar-border: rgba(239, 68, 68, 0.35);
-  --color-tile-bg: #0f172a;
-  --color-tile-border: rgba(239, 68, 68, 0.35);
-  --color-speaking: #ef4444;
-  --color-badge-bg: rgba(239, 68, 68, 0.16);
-  --color-badge-text: #fca5a5;
-  --color-input-bg: rgba(15, 23, 42, 0.85);
-  --color-input-border: rgba(239, 68, 68, 0.35);
-  --color-input-text: #f8fafc;
+  --color-bg: #0A0C0F;
+  --color-bg-secondary: #050608;
+  --color-bg-gradient: linear-gradient(135deg, #0A0C0F 0%, #161A20 50%, #050608 100%);
+  --color-surface: rgba(22, 26, 32, 0.88);
+  --color-surface-hover: rgba(34, 40, 49, 0.92);
+  --color-surface-subtle: rgba(12, 15, 19, 0.80);
+  --color-border: #2E343E;
+  --color-border-subtle: rgba(248, 250, 252, 0.10);
+  --color-text: #F8FAFC;
+  --color-text-muted: #9CA3AF;
+  --color-accent: #EF4444;
+  --color-accent-hover: #DC2626;
+  --color-accent-text: #FFFFFF;
+  --color-bar-bg: rgba(10, 12, 15, 0.76);
+  --color-bar-border: rgba(46, 52, 62, 0.85);
+  --color-tile-bg: #090B0E;
+  --color-tile-border: #2E343E;
+  --color-speaking: #EF4444;
+  --color-badge-bg: rgba(46, 52, 62, 0.55);
+  --color-badge-text: #E5E7EB;
+  --color-input-bg: rgba(5, 6, 8, 0.72);
+  --color-input-border: #2E343E;
+  --color-input-text: #F8FAFC;
   --theme-id: "tactical";
 }
 
 [data-theme="camo"] {
-  --color-bg: #151b12;
-  --color-bg-secondary: #1d2518;
-  --color-bg-gradient: linear-gradient(180deg, #2b3324 0%, #1b2117 100%);
-  --color-surface: #222d1c;
-  --color-surface-hover: #2b3823;
-  --color-surface-subtle: #1a2315;
-  --color-border: rgba(194, 178, 128, 0.32);
-  --color-border-subtle: rgba(194, 178, 128, 0.14);
-  --color-text: #f5f5f0;
-  --color-text-muted: #c5cab9;
-  --color-accent: #c2b280;
-  --color-accent-hover: #d6c694;
-  --color-accent-text: #1a2014;
-  --color-bar-bg: rgba(26, 35, 21, 0.94);
-  --color-bar-border: rgba(194, 178, 128, 0.35);
-  --color-tile-bg: #141c11;
-  --color-tile-border: rgba(194, 178, 128, 0.35);
-  --color-speaking: #c2b280;
-  --color-badge-bg: rgba(194, 178, 128, 0.18);
-  --color-badge-text: #e8dfbe;
-  --color-input-bg: rgba(20, 27, 17, 0.9);
-  --color-input-border: rgba(194, 178, 128, 0.35);
-  --color-input-text: #f5f5f0;
+  --color-bg: #1A2416;
+  --color-bg-secondary: #0F160C;
+  --color-bg-gradient: linear-gradient(135deg, #1A2416 0%, #26331E 50%, #0F160C 100%);
+  --color-surface: rgba(38, 51, 30, 0.85);
+  --color-surface-hover: rgba(52, 69, 41, 0.90);
+  --color-surface-subtle: rgba(22, 31, 18, 0.78);
+  --color-border: #4A5D3B;
+  --color-border-subtle: rgba(243, 246, 238, 0.14);
+  --color-text: #F3F6EE;
+  --color-text-muted: #C8D4BD;
+  --color-accent: #8EA66B;
+  --color-accent-hover: #A3BD7E;
+  --color-accent-text: #0F160C;
+  --color-bar-bg: rgba(26, 36, 22, 0.72);
+  --color-bar-border: rgba(74, 93, 59, 0.82);
+  --color-tile-bg: #141D11;
+  --color-tile-border: #4A5D3B;
+  --color-speaking: #A3BD7E;
+  --color-badge-bg: rgba(74, 93, 59, 0.40);
+  --color-badge-text: #F3F6EE;
+  --color-input-bg: rgba(15, 22, 12, 0.72);
+  --color-input-border: #4A5D3B;
+  --color-input-text: #F3F6EE;
   --theme-id: "camo";
 }
 
 [data-theme="blue"] {
-  --color-bg: #f8fafc;
-  --color-bg-secondary: #e2e8f0;
-  --color-bg-gradient: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
-  --color-surface: #ffffff;
-  --color-surface-hover: #f1f5f9;
-  --color-surface-subtle: #f8fafc;
-  --color-border: rgba(15, 23, 42, 0.14);
-  --color-border-subtle: rgba(15, 23, 42, 0.08);
-  --color-text: #0f172a;
-  --color-text-muted: #64748b;
-  --color-accent: #0b5cff;
-  --color-accent-hover: #0047d6;
-  --color-accent-text: #ffffff;
-  --color-bar-bg: rgba(255, 255, 255, 0.95);
-  --color-bar-border: rgba(203, 213, 225, 0.9);
-  --color-tile-bg: #0f172a;
-  --color-tile-border: rgba(11, 92, 255, 0.4);
-  --color-speaking: #0b5cff;
-  --color-badge-bg: rgba(11, 92, 255, 0.12);
-  --color-badge-text: #0b5cff;
-  --color-input-bg: #ffffff;
-  --color-input-border: rgba(203, 213, 225, 1);
-  --color-input-text: #0f172a;
+  --color-bg: #0B1F3A;
+  --color-bg-secondary: #071426;
+  --color-bg-gradient: linear-gradient(135deg, #0B1F3A 0%, #163A6B 50%, #071426 100%);
+  --color-surface: rgba(22, 58, 107, 0.80);
+  --color-surface-hover: rgba(30, 74, 134, 0.88);
+  --color-surface-subtle: rgba(11, 31, 58, 0.72);
+  --color-border: #3B6BA5;
+  --color-border-subtle: rgba(255, 255, 255, 0.14);
+  --color-text: #FFFFFF;
+  --color-text-muted: #CBD5E1;
+  --color-accent: #60A5FA;
+  --color-accent-hover: #93C5FD;
+  --color-accent-text: #071426;
+  --color-bar-bg: rgba(11, 31, 58, 0.74);
+  --color-bar-border: rgba(59, 107, 165, 0.78);
+  --color-tile-bg: #071426;
+  --color-tile-border: #3B6BA5;
+  --color-speaking: #60A5FA;
+  --color-badge-bg: rgba(59, 107, 165, 0.40);
+  --color-badge-text: #EFF6FF;
+  --color-input-bg: rgba(7, 20, 38, 0.68);
+  --color-input-border: #3B6BA5;
+  --color-input-text: #FFFFFF;
   --theme-id: "blue";
 }
 
 [data-theme="pink"] {
-  --color-bg: #fff1f5;
-  --color-bg-secondary: #fce7f3;
-  --color-bg-gradient: linear-gradient(180deg, #fff1f5 0%, #fce7f3 100%);
-  --color-surface: #ffffff;
-  --color-surface-hover: #fff5f7;
-  --color-surface-subtle: #fff0f3;
-  --color-border: rgba(219, 39, 119, 0.25);
-  --color-border-subtle: rgba(219, 39, 119, 0.12);
-  --color-text: #4c0519;
-  --color-text-muted: #9d174d;
-  --color-accent: #db2777;
-  --color-accent-hover: #be185d;
-  --color-accent-text: #ffffff;
-  --color-bar-bg: rgba(255, 255, 255, 0.95);
-  --color-bar-border: rgba(251, 207, 232, 0.95);
-  --color-tile-bg: #1f0710;
-  --color-tile-border: rgba(219, 39, 119, 0.45);
-  --color-speaking: #db2777;
-  --color-badge-bg: rgba(219, 39, 119, 0.14);
-  --color-badge-text: #db2777;
-  --color-input-bg: #ffffff;
-  --color-input-border: rgba(251, 207, 232, 1);
-  --color-input-text: #4c0519;
+  --color-bg: #3A1024;
+  --color-bg-secondary: #240816;
+  --color-bg-gradient: linear-gradient(135deg, #3A1024 0%, #5E1D3C 50%, #240816 100%);
+  --color-surface: rgba(94, 29, 60, 0.82);
+  --color-surface-hover: rgba(118, 38, 76, 0.88);
+  --color-surface-subtle: rgba(58, 16, 36, 0.74);
+  --color-border: #9D4A71;
+  --color-border-subtle: rgba(255, 241, 245, 0.14);
+  --color-text: #FFF1F5;
+  --color-text-muted: #FBCFE8;
+  --color-accent: #F472B6;
+  --color-accent-hover: #F9A8D4;
+  --color-accent-text: #240816;
+  --color-bar-bg: rgba(58, 16, 36, 0.74);
+  --color-bar-border: rgba(157, 74, 113, 0.78);
+  --color-tile-bg: #240816;
+  --color-tile-border: #9D4A71;
+  --color-speaking: #F472B6;
+  --color-badge-bg: rgba(157, 74, 113, 0.40);
+  --color-badge-text: #FFF1F5;
+  --color-input-bg: rgba(36, 8, 22, 0.68);
+  --color-input-border: #9D4A71;
+  --color-input-text: #FFF1F5;
   --theme-id: "pink";
 }
 
 [data-theme="greystone"] {
-  --color-bg: #2B2F36;
-  --color-bg-secondary: #23272D;
-  --color-bg-gradient: linear-gradient(180deg, #323740 0%, #2B2F36 100%);
-  --color-surface: #373C44;
-  --color-surface-hover: #414751;
-  --color-surface-subtle: #2F343C;
-  --color-border: #4B525C;
-  --color-border-subtle: rgba(243, 244, 246, 0.12);
+  --color-bg: #1F242B;
+  --color-bg-secondary: #14171C;
+  --color-bg-gradient: linear-gradient(135deg, #1F242B 0%, #343B45 50%, #14171C 100%);
+  --color-surface: rgba(52, 59, 69, 0.85);
+  --color-surface-hover: rgba(67, 76, 89, 0.90);
+  --color-surface-subtle: rgba(31, 36, 43, 0.76);
+  --color-border: #5A6473;
+  --color-border-subtle: rgba(243, 244, 246, 0.14);
   --color-text: #F3F4F6;
   --color-text-muted: #CBD5E1;
-  --color-accent: #6B8299;
-  --color-accent-hover: #94A3B8;
-  --color-accent-text: #F3F4F6;
-  --color-bar-bg: rgba(43, 47, 54, 0.94);
-  --color-bar-border: #4B525C;
-  --color-tile-bg: #23272D;
-  --color-tile-border: #4B525C;
-  --color-speaking: #94A3B8;
-  --color-badge-bg: rgba(107, 130, 153, 0.25);
-  --color-badge-text: #E2E8F0;
-  --color-input-bg: #2F343C;
-  --color-input-border: #4B525C;
+  --color-accent: #94A3B8;
+  --color-accent-hover: #CBD5E1;
+  --color-accent-text: #14171C;
+  --color-bar-bg: rgba(31, 36, 43, 0.74);
+  --color-bar-border: rgba(90, 100, 115, 0.78);
+  --color-tile-bg: #14171C;
+  --color-tile-border: #5A6473;
+  --color-speaking: #CBD5E1;
+  --color-badge-bg: rgba(90, 100, 115, 0.38);
+  --color-badge-text: #F3F4F6;
+  --color-input-bg: rgba(20, 23, 28, 0.70);
+  --color-input-border: #5A6473;
   --color-input-text: #F3F4F6;
   --theme-id: "greystone";
 }
 
 [data-theme="emerald"] {
-  --color-bg: #062C22;
-  --color-bg-secondary: #042119;
-  --color-bg-gradient: linear-gradient(180deg, #09382C 0%, #062C22 100%);
-  --color-surface: #0B3D30;
-  --color-surface-hover: #104E3E;
-  --color-surface-subtle: #083227;
-  --color-border: #1E5E4A;
-  --color-border-subtle: rgba(201, 162, 39, 0.24);
+  --color-bg: #05261D;
+  --color-bg-secondary: #031A14;
+  --color-bg-gradient: linear-gradient(135deg, #05261D 0%, #0C4737 50%, #031A14 100%);
+  --color-surface: rgba(12, 71, 55, 0.85);
+  --color-surface-hover: rgba(17, 94, 73, 0.90);
+  --color-surface-subtle: rgba(5, 38, 29, 0.76);
+  --color-border: rgba(212, 175, 55, 0.45);
+  --color-border-subtle: rgba(212, 175, 55, 0.22);
   --color-text: #F8FAFC;
   --color-text-muted: #CBD5E1;
   --color-accent: #D4AF37;
   --color-accent-hover: #F3D06B;
-  --color-accent-text: #062C22;
-  --color-bar-bg: rgba(6, 44, 34, 0.94);
-  --color-bar-border: rgba(201, 162, 39, 0.5);
-  --color-tile-bg: #042119;
-  --color-tile-border: #1E5E4A;
+  --color-accent-text: #031A14;
+  --color-bar-bg: rgba(5, 38, 29, 0.74);
+  --color-bar-border: rgba(212, 175, 55, 0.42);
+  --color-tile-bg: #031A14;
+  --color-tile-border: rgba(212, 175, 55, 0.42);
   --color-speaking: #F3D06B;
-  --color-badge-bg: rgba(212, 175, 55, 0.2);
+  --color-badge-bg: rgba(212, 175, 55, 0.20);
   --color-badge-text: #F3D06B;
-  --color-input-bg: #083227;
-  --color-input-border: #1E5E4A;
+  --color-input-bg: rgba(3, 26, 20, 0.72);
+  --color-input-border: rgba(212, 175, 55, 0.45);
   --color-input-text: #F8FAFC;
   --theme-id: "emerald";
 }
@@ -178,21 +179,34 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    background: var(--color-bg-gradient);
     background-color: var(--color-bg);
     color: var(--color-text);
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
+
+  select option {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+  }
 }
 
-/* Pola loreng militer halus untuk tema Camo */
+/* Pola loreng militer sangat halus di atas gradasi zaitun monokrom */
 [data-theme="camo"] .theme-camo-bg {
-  background-image: 
-    radial-gradient(#2b3823 18%, transparent 19%),
-    radial-gradient(#1f2719 18%, transparent 19%);
-  background-size: 54px 54px;
-  background-position: 0 0, 27px 27px;
+  background-image:
+    radial-gradient(rgba(38, 51, 30, 0.45) 18%, transparent 19%),
+    radial-gradient(rgba(15, 22, 12, 0.35) 18%, transparent 19%),
+    var(--color-bg-gradient);
+  background-size: 54px 54px, 54px 54px, 100% 100%;
+  background-position: 0 0, 27px 27px, 0 0;
+}
+
+/* Efek glassmorphism halus untuk header, kartu, modal, dan floating toolbar */
+.theme-glass {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 /* ============================================================================
@@ -206,7 +220,7 @@
   width: 100% !important;
   max-width: 100% !important;
   overflow: hidden !important;
-  background: var(--color-bg) !important;
+  background: var(--color-bg-gradient) !important;
   display: flex !important;
   flex-direction: column !important;
 }

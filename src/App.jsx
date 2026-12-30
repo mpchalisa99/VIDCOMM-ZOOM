@@ -283,65 +283,89 @@ async function copyTextWithFallback(text) {
   return false;
 }
 
-// Definisi 6 Tema Instan ZoomAU
+// Helper simpan & baca Key Channel 6 karakter di localStorage
+function getSavedChannelKey(channel) {
+  if (typeof window === 'undefined') return '';
+  const ch = normalizePhoneticChannel(channel);
+  if (!ch) return '';
+  try {
+    return (localStorage.getItem(`zoomau_session_${ch}`) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
+function saveChannelKey(channel, key) {
+  if (typeof window === 'undefined') return;
+  const ch = normalizePhoneticChannel(channel);
+  const cleanKey = String(key || '').trim().toUpperCase();
+  if (!ch || !cleanKey) return;
+  try {
+    localStorage.setItem(`zoomau_session_${ch}`, cleanKey);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// Definisi 6 Tema Gradasi Monokromatik ZoomAU
 const THEMES = [
   {
     id: 'tactical',
     name: 'Tactical Black',
-    badge: 'Taktis',
-    desc: 'Hitam pekat slate (#0b0f14), aksen merah petir ZoomAU (#ef4444), border tipis modern.',
-    bgPreview: '#0b0f14',
-    cardPreview: '#161f2c',
-    accentColor: '#ef4444',
-    textColor: '#f8fafc',
+    badge: 'Hitam Karbon',
+    desc: 'Gradasi hitam karbon (#0A0C0F → #161A20 → #050608), border halus #2E343E, teks #F8FAFC.',
+    bgPreview: 'linear-gradient(135deg, #0A0C0F 0%, #161A20 50%, #050608 100%)',
+    cardPreview: 'linear-gradient(135deg, rgba(22, 26, 32, 0.96) 0%, rgba(10, 12, 15, 0.98) 100%)',
+    accentColor: '#EF4444',
+    textColor: '#F8FAFC',
   },
   {
     id: 'camo',
     name: 'Loreng Militer',
-    badge: 'Militer',
-    desc: 'Latar pola camo zaitun gelap (#2b3324 / #1b2117), aksen pasir/khaki (#c2b280), kontras tinggi.',
-    bgPreview: '#151b12',
-    cardPreview: '#222d1c',
-    accentColor: '#c2b280',
-    textColor: '#f5f5f0',
+    badge: 'Zaitun Monokrom',
+    desc: 'Gradasi hijau zaitun (#1A2416 → #26331E → #0F160C), border #4A5D3B, teks #F3F6EE.',
+    bgPreview: 'linear-gradient(135deg, #1A2416 0%, #26331E 50%, #0F160C 100%)',
+    cardPreview: 'linear-gradient(135deg, rgba(38, 51, 30, 0.95) 0%, rgba(20, 29, 17, 0.98) 100%)',
+    accentColor: '#8EA66B',
+    textColor: '#F3F6EE',
   },
   {
     id: 'blue',
     name: 'Biru Putih',
-    badge: 'Zoom Asli',
-    desc: 'Latar bersih putih/abu muda (#f8fafc), kartu putih, aksen biru Zoom resmi (#0b5cff).',
-    bgPreview: '#f8fafc',
-    cardPreview: '#ffffff',
-    accentColor: '#0b5cff',
-    textColor: '#0f172a',
+    badge: 'Biru Dirgantara',
+    desc: 'Gradasi biru dirgantara (#0B1F3A → #163A6B → #071426), border #3B6BA5, teks #FFFFFF.',
+    bgPreview: 'linear-gradient(135deg, #0B1F3A 0%, #163A6B 50%, #071426 100%)',
+    cardPreview: 'linear-gradient(135deg, rgba(22, 58, 107, 0.94) 0%, rgba(7, 20, 38, 0.98) 100%)',
+    accentColor: '#60A5FA',
+    textColor: '#FFFFFF',
   },
   {
     id: 'pink',
     name: 'Pink',
-    badge: 'Rose Blush',
-    desc: 'Latar lembut rose/blush (#fff1f5 / #fce7f3), aksen magenta (#db2777), teks gelap berkontras tinggi.',
-    bgPreview: '#fff1f5',
-    cardPreview: '#ffffff',
-    accentColor: '#db2777',
-    textColor: '#4c0519',
+    badge: 'Rose Elegan',
+    desc: 'Gradasi rose elegan (#3A1024 → #5E1D3C → #240816), border #9D4A71, teks #FFF1F5.',
+    bgPreview: 'linear-gradient(135deg, #3A1024 0%, #5E1D3C 50%, #240816 100%)',
+    cardPreview: 'linear-gradient(135deg, rgba(94, 29, 60, 0.94) 0%, rgba(36, 8, 22, 0.98) 100%)',
+    accentColor: '#F472B6',
+    textColor: '#FFF1F5',
   },
   {
     id: 'greystone',
     name: 'Grey Stone',
-    badge: 'Grey Stone',
-    desc: 'Abu-abu batu profesional (#2B2F36 / #373C44), border halus (#4B525C), aksen biru-abu baja (#6B8299).',
-    bgPreview: '#2B2F36',
-    cardPreview: '#373C44',
-    accentColor: '#6B8299',
+    badge: 'Abu-abu Batu',
+    desc: 'Gradasi abu-abu batu (#1F242B → #343B45 → #14171C), border #5A6473, teks #F3F4F6.',
+    bgPreview: 'linear-gradient(135deg, #1F242B 0%, #343B45 50%, #14171C 100%)',
+    cardPreview: 'linear-gradient(135deg, rgba(52, 59, 69, 0.95) 0%, rgba(20, 23, 28, 0.98) 100%)',
+    accentColor: '#94A3B8',
     textColor: '#F3F4F6',
   },
   {
     id: 'emerald',
     name: 'Emerald Gold',
-    badge: 'Emerald Gold',
-    desc: 'Hijau zamrud gelap (#062C22 / #0B3D30), border hijau-emas (#1E5E4A), aksen emas elegan (#D4AF37).',
-    bgPreview: '#062C22',
-    cardPreview: '#0B3D30',
+    badge: 'Zamrud & Emas',
+    desc: 'Gradasi hijau zamrud (#05261D → #0C4737 → #031A14), border emas tipis #D4AF37, teks #F8FAFC.',
+    bgPreview: 'linear-gradient(135deg, #05261D 0%, #0C4737 50%, #031A14 100%)',
+    cardPreview: 'linear-gradient(135deg, rgba(12, 71, 55, 0.95) 0%, rgba(3, 26, 20, 0.98) 100%)',
     accentColor: '#D4AF37',
     textColor: '#F8FAFC',
   },
@@ -1035,6 +1059,7 @@ function SettingsSheetModal({
   shareLinkStatus = '',
   activeChannel = '',
   roomName = '',
+  sessionKey = '',
   isHost = false,
   isPresentationMode = false,
 }) {
@@ -1043,6 +1068,7 @@ function SettingsSheetModal({
   const [speakers, setSpeakers] = useState([]);
   const [selectedCameraId, setSelectedCameraId] = useState('');
   const [selectedMicId, setSelectedMicId] = useState('');
+  const [keyCopied, setKeyCopied] = useState(false);
   const [selectedSpeakerId, setSelectedSpeakerId] = useState('');
   const [deviceNotice, setDeviceNotice] = useState('');
 
@@ -1151,7 +1177,7 @@ function SettingsSheetModal({
       }}
     >
       <div
-        className="w-full sm:max-w-lg max-h-[88dvh] rounded-t-3xl sm:rounded-2xl shadow-2xl border flex flex-col overflow-hidden text-left"
+        className="theme-glass w-full sm:max-w-lg max-h-[88dvh] rounded-t-3xl sm:rounded-2xl shadow-2xl border flex flex-col overflow-hidden text-left"
         style={{
           backgroundColor: 'var(--color-surface)',
           borderColor: 'var(--color-border)',
@@ -1226,7 +1252,7 @@ function SettingsSheetModal({
                       isSelected ? 'ring-2 shadow-md' : 'hover:opacity-90'
                     }`}
                     style={{
-                      backgroundColor: t.cardPreview,
+                      background: t.cardPreview,
                       borderColor: isSelected ? t.accentColor : 'var(--color-border-subtle)',
                       color: t.textColor,
                       boxShadow: isSelected ? `0 0 12px ${t.accentColor}40` : undefined,
@@ -1234,7 +1260,7 @@ function SettingsSheetModal({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="w-4 h-4 rounded-full border border-black/20 shrink-0 shadow-xs"
+                        className="w-4 h-4 rounded-full border border-white/25 shrink-0 shadow-xs"
                         style={{ backgroundColor: t.accentColor }}
                       />
                       <div className="min-w-0">
@@ -1247,7 +1273,7 @@ function SettingsSheetModal({
                         className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
                         style={{
                           backgroundColor: t.accentColor,
-                          color: t.id === 'emerald' || t.id === 'camo' ? t.bgPreview : '#ffffff',
+                          color: t.id === 'tactical' ? '#ffffff' : '#0b0f14',
                         }}
                       >
                         <Check className="w-3 h-3 stroke-[3]" />
@@ -1537,6 +1563,38 @@ function SettingsSheetModal({
                       </span>
                     </div>
                   )}
+                  {sessionKey && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                      <span className="opacity-75 flex items-center gap-1">
+                        <KeyRound className="w-3 h-3" style={{ color: 'var(--color-accent)' }} />
+                        Key Channel
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyTextWithFallback(sessionKey);
+                          if (ok) {
+                            setKeyCopied(true);
+                            setTimeout(() => setKeyCopied(false), 2000);
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded-lg border font-mono font-extrabold tracking-widest flex items-center gap-1.5 cursor-pointer hover:opacity-85 transition"
+                        style={{
+                          backgroundColor: 'var(--color-badge-bg)',
+                          borderColor: 'var(--color-accent)',
+                          color: 'var(--color-text)',
+                        }}
+                        title="Salin Key Channel"
+                      >
+                        <span>Key: {sessionKey}</span>
+                        {keyCopied ? (
+                          <Check className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3 h-3 opacity-80" />
+                        )}
+                      </button>
+                    </div>
+                  )}
                   {isPresentationMode && (
                     <div className="flex items-center justify-between gap-2">
                       <span className="opacity-75">Mode Audio</span>
@@ -1621,20 +1679,28 @@ function ShareSheetModal({
   isOpen,
   onClose,
   channelName,
+  sessionKey = '',
   linkRapat,
   onCopySuccess,
 }) {
   const [copiedLocal, setCopiedLocal] = useState(false);
+  const [keyCopiedLocal, setKeyCopiedLocal] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) setCopiedLocal(false);
+    if (!isOpen) {
+      setCopiedLocal(false);
+      setKeyCopiedLocal(false);
+    }
   }, [isOpen]);
 
   if (!isOpen) return null;
 
   const namaChannel = (channelName || 'ALPHA').toUpperCase();
+  const cleanKey = String(sessionKey || '').trim().toUpperCase();
   const safeLink = linkRapat || API_BASE_URL;
-  const teksPesan = `Silakan bergabung ke rapat ZoomAU (Channel: ${namaChannel}).`;
+  const teksPesan = cleanKey
+    ? `Silakan bergabung ke rapat ZoomAU (Channel: ${namaChannel}, Key: ${cleanKey}).`
+    : `Silakan bergabung ke rapat ZoomAU (Channel: ${namaChannel}).`;
   const pesanLengkap = `${teksPesan} Klik tautan: ${safeLink}`;
 
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(pesanLengkap)}`;
@@ -1650,6 +1716,16 @@ function ShareSheetModal({
     }
   };
 
+  const handleCopyKey = async () => {
+    if (!cleanKey) return;
+    const ok = await copyTextWithFallback(cleanKey);
+    if (ok) {
+      setKeyCopiedLocal(true);
+      if (onCopySuccess) onCopySuccess(`Key ${cleanKey} disalin!`);
+      setTimeout(() => setKeyCopiedLocal(false), 2200);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-[55] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -1658,7 +1734,7 @@ function ShareSheetModal({
       }}
     >
       <div
-        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border flex flex-col overflow-hidden text-left"
+        className="theme-glass w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border flex flex-col overflow-hidden text-left"
         style={{
           backgroundColor: 'var(--color-surface)',
           borderColor: 'var(--color-border)',
@@ -1711,7 +1787,46 @@ function ShareSheetModal({
         </div>
 
         {/* Content */}
-        <div className="px-5 py-4 space-y-4">
+        <div className="px-5 py-4 space-y-3.5">
+          {/* Chip Key 6 Karakter jika tersedia */}
+          {cleanKey && (
+            <div
+              className="px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2"
+              style={{
+                backgroundColor: 'var(--color-badge-bg)',
+                borderColor: 'var(--color-accent)',
+              }}
+            >
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <KeyRound className="w-4 h-4 shrink-0" style={{ color: 'var(--color-accent)' }} />
+                <span>Key:</span>
+                <span className="font-mono tracking-widest text-sm">{cleanKey}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopyKey}
+                className="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:opacity-85 transition"
+                style={{
+                  backgroundColor: 'var(--color-surface-subtle)',
+                  borderColor: 'var(--color-border)',
+                  color: 'var(--color-text)',
+                }}
+              >
+                {keyCopiedLocal ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Disalin</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Salin Key</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
           {/* Preview Pesan */}
           <div
             className="p-3 rounded-xl border text-[11px] leading-relaxed break-all select-all"
@@ -2058,6 +2173,7 @@ function ThumbnailStripItem({
 function InCallHeaderBar({
   roomName,
   activeChannel,
+  sessionKey = '',
   isHost,
   isPresentationMode,
   participantName,
@@ -2067,6 +2183,7 @@ function InCallHeaderBar({
 }) {
   const connectionState = useConnectionState();
   const { localParticipant } = useLocalParticipant();
+  const [keyCopied, setKeyCopied] = useState(false);
 
   const stateLabel = {
     [ConnectionState.Connected]: 'TERHUBUNG',
@@ -2076,10 +2193,11 @@ function InCallHeaderBar({
   }[connectionState] || 'STATUS';
 
   const channelLabel = (normalizePhoneticChannel(activeChannel) || 'alpha').toUpperCase();
+  const cleanKey = String(sessionKey || '').trim().toUpperCase();
 
   return (
     <header
-      className="shrink-0 border-b px-3 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-2 z-30 shadow-xs"
+      className="theme-glass shrink-0 border-b px-3 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-2 z-30 shadow-xs"
       style={{
         backgroundColor: 'var(--color-bar-bg)',
         borderColor: 'var(--color-bar-border)',
@@ -2105,6 +2223,32 @@ function InCallHeaderBar({
             >
               CHANNEL: {channelLabel}
             </span>
+            {cleanKey && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyTextWithFallback(cleanKey);
+                  if (ok) {
+                    setKeyCopied(true);
+                    setTimeout(() => setKeyCopied(false), 2000);
+                  }
+                }}
+                className="px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold tracking-wider shrink-0 border flex items-center gap-1 cursor-pointer hover:opacity-85 transition"
+                style={{
+                  backgroundColor: 'var(--color-badge-bg)',
+                  borderColor: 'var(--color-accent)',
+                  color: 'var(--color-badge-text)',
+                }}
+                title="Klik untuk menyalin Key Channel"
+              >
+                <span>Key: {cleanKey}</span>
+                {keyCopied ? (
+                  <Check className="w-2.5 h-2.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-2.5 h-2.5 opacity-80" />
+                )}
+              </button>
+            )}
             {isHost && (
               <span
                 className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 bg-amber-500/20 text-amber-400 border border-amber-500/40"
@@ -2413,6 +2557,7 @@ function FloatingZoomControlBar({
 function InCallWorkspace({
   roomName,
   activeChannel,
+  sessionKey = '',
   isHost,
   isPresentationMode,
   presentationChromeUrl,
@@ -2794,6 +2939,7 @@ function InCallWorkspace({
     <div
       className="flex flex-col h-full w-full overflow-hidden select-none relative"
       style={{
+        background: 'var(--color-bg-gradient)',
         backgroundColor: 'var(--color-bg)',
         color: 'var(--color-text)',
       }}
@@ -2805,6 +2951,7 @@ function InCallWorkspace({
       <InCallHeaderBar
         roomName={roomName}
         activeChannel={activeChannel}
+        sessionKey={sessionKey}
         isHost={isHost}
         isPresentationMode={isPresentationMode}
         participantName={participantName}
@@ -3024,6 +3171,7 @@ function InCallWorkspace({
         shareLinkStatus={shareLinkStatus}
         activeChannel={activeChannel}
         roomName={roomName}
+        sessionKey={sessionKey}
         isHost={isHost}
         isPresentationMode={isPresentationMode}
       />
@@ -4179,7 +4327,7 @@ export default function App() {
   // State Auto-Lock Session Key & Mode Presentasi Bebas-Echo (?mode=share&mic=off)
   const [inviteKey, setInviteKey] = useState(() => {
     if (typeof window !== 'undefined') {
-      return (new URLSearchParams(window.location.search).get('key') || '').trim();
+      return (new URLSearchParams(window.location.search).get('key') || '').trim().toUpperCase();
     }
     return '';
   });
@@ -4188,6 +4336,16 @@ export default function App() {
       return normalizePhoneticChannel(
         new URLSearchParams(window.location.search).get('channel')
       );
+    }
+    return '';
+  });
+  const [manualChannelKey, setManualChannelKey] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const urlKey = (params.get('key') || '').trim().toUpperCase();
+      if (urlKey) return urlKey;
+      const ch = normalizePhoneticChannel(params.get('channel')) || 'alpha';
+      return getSavedChannelKey(ch);
     }
     return '';
   });
@@ -4356,9 +4514,14 @@ export default function App() {
   const cleanSessionKeyParam =
     appState === 'IN_CALL'
       ? activeSessionKey
-      : inviteChannel === selectedChannel
-      ? inviteKey
-      : '';
+      : String(
+          manualChannelKey ||
+            (inviteChannel === selectedChannel ? inviteKey : '') ||
+            getSavedChannelKey(selectedChannel) ||
+            ''
+        )
+          .trim()
+          .toUpperCase();
   const cleanSandiParam = (sandi || DEFAULT_SANDI).trim();
 
   const deepLinkUrl = buildMeetingUrl({
@@ -4380,9 +4543,20 @@ export default function App() {
   });
 
   const selectedChannelStatus = channelStatuses[selectedChannel];
-  const isSelectedChannelLockedForUser = Boolean(
-    selectedChannelStatus?.locked &&
-      !(inviteKey && (!inviteChannel || inviteChannel === selectedChannel))
+  const isSelectedChannelLocked = Boolean(selectedChannelStatus?.locked);
+
+  // Sinkronkan input Key manual otomatis dari URL undangan atau localStorage saat ganti channel
+  const handleSelectChannel = useCallback(
+    (nextCh) => {
+      const clean = normalizePhoneticChannel(nextCh) || 'alpha';
+      setSelectedChannel(clean);
+      setErrorMsg('');
+      const matchingInvite =
+        inviteKey && (!inviteChannel || inviteChannel === clean) ? inviteKey : '';
+      const storedKey = getSavedChannelKey(clean);
+      setManualChannelKey((matchingInvite || storedKey || '').toUpperCase());
+    },
+    [inviteKey, inviteChannel]
   );
 
   // Selalu buka modal/bottom-sheet Bagikan (WhatsApp, Telegram, SMS, Salin Link)
@@ -4507,6 +4681,12 @@ export default function App() {
             continue;
           }
 
+          if (data?.invalidKey || (response.status === 403 && data?.channelLocked)) {
+            lastErrorMessage = 'Key salah atau belum diisi.';
+            fetchChannelStatuses();
+            break;
+          }
+
           lastErrorMessage = data?.error
             ? `${data.error} (HTTP ${response.status})`
             : `Gagal mendapatkan token dari ${endpoint} (HTTP ${response.status})`;
@@ -4551,8 +4731,15 @@ export default function App() {
 
         const confirmedRoom = successData.roomName || formattedRoom;
         const confirmedChannel = normalizePhoneticChannel(successData.channel) || finalChannel;
-        const confirmedSessionKey = successData.sessionKey || finalSessionKey || '';
+        const confirmedSessionKey = String(successData.sessionKey || finalSessionKey || '')
+          .trim()
+          .toUpperCase();
         const confirmedIsHost = Boolean(successData.isHost);
+
+        if (confirmedSessionKey) {
+          saveChannelKey(confirmedChannel, confirmedSessionKey);
+          setManualChannelKey(confirmedSessionKey);
+        }
 
         setParticipantName(finalCallsign);
         setRoomName(finalRoom);
@@ -4605,8 +4792,11 @@ export default function App() {
     }
 
     if (keyFromUrl) {
-      setInviteKey(keyFromUrl);
+      const upperKey = keyFromUrl.toUpperCase();
+      setInviteKey(upperKey);
       setInviteChannel(channelFromUrl);
+      setManualChannelKey(upperKey);
+      saveChannelKey(channelFromUrl, upperKey);
     }
 
     if (roomFromUrl && (params.get('sandi') || params.get('pwd') || keyFromUrl)) {
@@ -4629,14 +4819,18 @@ export default function App() {
   const handleJoinSubmit = async (e) => {
     e.preventDefault();
     if (!participantName.trim()) return;
-    if (isSelectedChannelLockedForUser) {
-      setErrorMsg(
-        'Channel sedang dipakai dan terkunci otomatis. Pilih channel lain atau masuk lewat QR/link undangan.'
-      );
+    const keyToUse = String(
+      manualChannelKey ||
+        (inviteChannel === selectedChannel ? inviteKey : '') ||
+        ''
+    )
+      .trim()
+      .toUpperCase();
+    if (isSelectedChannelLocked && !keyToUse) {
+      setErrorMsg('Key salah atau belum diisi.');
       return;
     }
     autoRejoinCountRef.current = 0;
-    const keyToUse = inviteChannel === selectedChannel ? inviteKey : '';
     await requestTokenAndJoin(roomName, participantName, sandi, selectedChannel, keyToUse);
   };
 
@@ -4759,8 +4953,11 @@ export default function App() {
 
   return (
     <div
-      className="flex flex-col h-[100dvh] w-full overflow-hidden select-none transition-colors duration-200"
+      className={`flex flex-col h-[100dvh] w-full overflow-hidden select-none transition-colors duration-200 ${
+        theme === 'camo' ? 'theme-camo-bg' : ''
+      }`}
       style={{
+        background: 'var(--color-bg-gradient)',
         backgroundColor: 'var(--color-bg)',
         color: 'var(--color-text)',
       }}
@@ -4790,7 +4987,7 @@ export default function App() {
         <>
           {/* Top Header Lobby */}
           <header
-            className="shrink-0 border-b px-4 py-3 sm:px-6 flex items-center justify-between gap-3 shadow-xs"
+            className="theme-glass shrink-0 border-b px-4 py-3 sm:px-6 flex items-center justify-between gap-3 shadow-xs"
             style={{
               backgroundColor: 'var(--color-bar-bg)',
               borderColor: 'var(--color-bar-border)',
@@ -4859,7 +5056,7 @@ export default function App() {
           <main className="flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6 overflow-y-auto relative">
             <div className="w-full max-w-md my-auto flex flex-col gap-4">
               <div
-                className="w-full rounded-2xl border p-5 sm:p-7 shadow-2xl space-y-4"
+                className="theme-glass w-full rounded-2xl border p-5 sm:p-7 shadow-2xl space-y-4"
                 style={{
                   backgroundColor: 'var(--color-surface)',
                   borderColor: 'var(--color-border)',
@@ -4902,14 +5099,11 @@ export default function App() {
                     <select
                       id="channel-select"
                       value={selectedChannel}
-                      onChange={(e) => {
-                        setSelectedChannel(e.target.value);
-                        setErrorMsg('');
-                      }}
+                      onChange={(e) => handleSelectChannel(e.target.value)}
                       className="w-full px-3.5 py-2.5 text-sm font-bold rounded-xl border focus:outline-none focus:ring-2 cursor-pointer"
                       style={{
                         backgroundColor: 'var(--color-input-bg)',
-                        borderColor: isSelectedChannelLockedForUser
+                        borderColor: isSelectedChannelLocked
                           ? '#ef4444'
                           : 'var(--color-input-border)',
                         color: 'var(--color-input-text)',
@@ -4918,25 +5112,22 @@ export default function App() {
                       {PHONETIC_CHANNELS.map((ch) => {
                         const info = channelStatuses[ch];
                         const locked = Boolean(info?.locked);
-                        const hasMatchingInvite = Boolean(
-                          inviteKey && (!inviteChannel || inviteChannel === ch)
+                        const hasSavedKey = Boolean(
+                          getSavedChannelKey(ch) ||
+                            (inviteKey && (!inviteChannel || inviteChannel === ch))
                         );
                         const labelText = locked
-                          ? hasMatchingInvite
-                            ? `${ch.toUpperCase()} — TERKUNCI (AKSES UNDANGAN)`
+                          ? hasSavedKey
+                            ? `${ch.toUpperCase()} — TERKUNCI (KEY TERSIMPAN)`
                             : `${ch.toUpperCase()} — TERKUNCI / DIPAKAI`
                           : `${ch.toUpperCase()} — TERSEDIA`;
                         return (
                           <option
                             key={ch}
                             value={ch}
-                            disabled={locked && !hasMatchingInvite}
                             style={{
-                              color: locked
-                                ? hasMatchingInvite
-                                  ? '#d97706'
-                                  : '#ef4444'
-                                : '#10b981',
+                              backgroundColor: 'var(--color-bg)',
+                              color: locked ? (hasSavedKey ? '#fbbf24' : '#f87171') : '#34d399',
                               fontWeight: 700,
                             }}
                           >
@@ -4946,41 +5137,32 @@ export default function App() {
                       })}
                     </select>
 
-                    {/* Ringkasan Status Real-Time 8 Channel */}
+                    {/* Ringkasan Status Real-Time 8 Channel (Tetap Bisa Diklik Meski Terkunci) */}
                     <div className="mt-2 grid grid-cols-4 gap-1.5">
                       {PHONETIC_CHANNELS.map((ch) => {
                         const info = channelStatuses[ch];
                         const locked = Boolean(info?.locked);
-                        const hasMatchingInvite = Boolean(
-                          inviteKey && (!inviteChannel || inviteChannel === ch)
-                        );
                         const isSelected = selectedChannel === ch;
                         return (
                           <button
                             key={ch}
                             type="button"
-                            disabled={locked && !hasMatchingInvite}
-                            onClick={() => {
-                              setSelectedChannel(ch);
-                              setErrorMsg('');
-                            }}
-                            className={`px-1.5 py-1 rounded-lg border text-[9.5px] font-bold uppercase flex items-center justify-center gap-1 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                            onClick={() => handleSelectChannel(ch)}
+                            className={`px-1.5 py-1 rounded-lg border text-[9.5px] font-bold uppercase flex items-center justify-center gap-1 transition cursor-pointer ${
                               isSelected ? 'ring-1 ring-current shadow-xs' : 'opacity-85 hover:opacity-100'
                             }`}
                             style={{
                               backgroundColor: locked
-                                ? 'rgba(239, 68, 68, 0.14)'
-                                : 'rgba(16, 185, 129, 0.14)',
+                                ? 'rgba(239, 68, 68, 0.16)'
+                                : 'rgba(16, 185, 129, 0.16)',
                               borderColor: locked
-                                ? 'rgba(239, 68, 68, 0.5)'
-                                : 'rgba(16, 185, 129, 0.5)',
-                              color: locked ? '#ef4444' : '#10b981',
+                                ? 'rgba(239, 68, 68, 0.55)'
+                                : 'rgba(16, 185, 129, 0.55)',
+                              color: locked ? '#f87171' : '#34d399',
                             }}
                             title={
                               locked
-                                ? hasMatchingInvite
-                                  ? `${ch.toUpperCase()}: Akses Undangan Aktif`
-                                  : `${ch.toUpperCase()}: TERKUNCI / DIPAKAI (${info?.numParticipants || 0} peserta)`
+                                ? `${ch.toUpperCase()}: TERKUNCI / DIPAKAI (${info?.numParticipants || 0} peserta) — klik untuk masukkan Key`
                                 : `${ch.toUpperCase()}: TERSEDIA`
                             }
                           >
@@ -4994,24 +5176,48 @@ export default function App() {
                       })}
                     </div>
 
-                    {isSelectedChannelLockedForUser && (
-                      <div className="mt-2 p-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-500 text-[11px] font-semibold flex items-start gap-2">
-                        <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>
-                          Channel sedang dipakai dan terkunci otomatis. Pilih channel lain atau masuk lewat QR/link undangan.
-                        </span>
+                    {/* Input Key Channel Manual bila Channel Berstatus TERKUNCI / DIPAKAI */}
+                    {isSelectedChannelLocked && (
+                      <div className="mt-2.5 p-3 rounded-xl bg-red-500/12 border border-red-400/45 space-y-2">
+                        <div className="flex items-start gap-2 text-[11px] font-semibold text-red-200">
+                          <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-400" />
+                          <span>
+                            Channel sedang aktif. Masukkan Key dari Host atau masuk lewat QR/link undangan.
+                          </span>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="channel-key-input"
+                            className="block text-[10px] font-bold uppercase tracking-wider opacity-85 mb-1"
+                          >
+                            Masukkan Key Channel
+                          </label>
+                          <div className="relative">
+                            <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-70" />
+                            <input
+                              id="channel-key-input"
+                              type="text"
+                              value={manualChannelKey}
+                              onChange={(e) => {
+                                setManualChannelKey(e.target.value.toUpperCase().replace(/\s+/g, ''));
+                                setErrorMsg('');
+                              }}
+                              placeholder="Contoh: K7M2P9"
+                              maxLength={24}
+                              autoComplete="off"
+                              className="w-full pl-9 pr-3 py-2 text-sm font-mono font-extrabold tracking-widest uppercase rounded-xl border focus:outline-none focus:ring-2"
+                              style={{
+                                backgroundColor: 'var(--color-input-bg)',
+                                borderColor: manualChannelKey
+                                  ? 'var(--color-accent)'
+                                  : 'rgba(248, 113, 113, 0.7)',
+                                color: 'var(--color-input-text)',
+                              }}
+                            />
+                          </div>
+                        </div>
                       </div>
                     )}
-
-                    {!isSelectedChannelLockedForUser &&
-                      selectedChannelStatus?.locked &&
-                      inviteKey &&
-                      (!inviteChannel || inviteChannel === selectedChannel) && (
-                        <div className="mt-2 p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-500 text-[11px] font-semibold flex items-center gap-2">
-                          <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                          <span>Akses undangan terdeteksi untuk CHANNEL {selectedChannel.toUpperCase()}.</span>
-                        </div>
-                      )}
 
                     {channelStatusNote && (
                       <p className="mt-1 text-[10px] opacity-60">{channelStatusNote}</p>
@@ -5059,7 +5265,7 @@ export default function App() {
                         Nama Anda / Callsign
                       </label>
                       {isCallsignEmpty && (
-                        <span className="text-[10px] text-amber-500 font-bold">
+                        <span className="text-[10px] text-amber-400 font-bold">
                           * Wajib diisi
                         </span>
                       )}
@@ -5087,7 +5293,7 @@ export default function App() {
                   {/* 3. TOMBOL UTAMA "GABUNG RAPAT" */}
                   <button
                     type="submit"
-                    disabled={isLoading || isCallsignEmpty || isSelectedChannelLockedForUser}
+                    disabled={isLoading || isCallsignEmpty}
                     className="w-full h-12 rounded-xl font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed"
                     style={{
                       backgroundColor: 'var(--color-accent)',
@@ -5295,6 +5501,7 @@ export default function App() {
           <InCallWorkspace
             roomName={activeFullRoomName || formatChannelRoomName(activeChannel, roomName)}
             activeChannel={activeChannel}
+            sessionKey={activeSessionKey}
             isHost={isHost}
             isPresentationMode={isPresentationMode}
             presentationChromeUrl={presentationChromeUrl}
@@ -5316,7 +5523,7 @@ export default function App() {
       {/* NOTIFIKASI TOAST BAGIKAN TAUTAN */}
       {shareLinkStatus && (
         <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl border shadow-2xl flex items-center gap-2 text-xs font-bold pointer-events-none"
+          className="theme-glass fixed top-16 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl border shadow-2xl flex items-center gap-2 text-xs font-bold pointer-events-none"
           style={{
             backgroundColor: 'var(--color-surface)',
             borderColor: 'var(--color-accent)',
@@ -5341,6 +5548,7 @@ export default function App() {
         shareLinkStatus={shareLinkStatus}
         activeChannel={selectedChannel}
         roomName={cleanRoomParam}
+        sessionKey={cleanSessionKeyParam}
       />
 
       {/* BOTTOM-SHEET BAGIKAN LANGSUNG (WHATSAPP, TELEGRAM, SMS, SALIN LINK) */}
@@ -5348,6 +5556,7 @@ export default function App() {
         isOpen={showShareModal}
         onClose={() => setShowShareModal(false)}
         channelName={cleanChannelParam}
+        sessionKey={cleanSessionKeyParam}
         linkRapat={deepLinkUrl || API_BASE_URL}
         onCopySuccess={handleCopyLinkSuccess}
       />
@@ -5356,7 +5565,7 @@ export default function App() {
       {showQrModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div
-            className="w-full max-w-sm rounded-2xl p-5 border shadow-2xl flex flex-col items-center text-center gap-3.5"
+            className="theme-glass w-full max-w-sm rounded-2xl p-5 border shadow-2xl flex flex-col items-center text-center gap-3.5"
             style={{
               backgroundColor: 'var(--color-surface)',
               borderColor: 'var(--color-border)',
@@ -5403,9 +5612,15 @@ export default function App() {
               </div>
               <div>Room: {cleanRoomParam}</div>
               {cleanSessionKeyParam && (
-                <div className="text-[10px] text-emerald-500 font-bold flex items-center justify-center gap-1">
-                  <Lock className="w-3 h-3" />
-                  <span>Terkunci Otomatis · Kunci sesi terlampir di QR</span>
+                <div className="pt-1 flex flex-col items-center gap-1">
+                  <div className="text-xs font-extrabold tracking-widest flex items-center gap-1.5" style={{ color: 'var(--color-text)' }}>
+                    <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                    <span>Key: {cleanSessionKeyParam}</span>
+                  </div>
+                  <div className="text-[10px] text-emerald-400 font-bold flex items-center justify-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    <span>Terkunci Otomatis · Kunci sesi terlampir di QR</span>
+                  </div>
                 </div>
               )}
             </div>

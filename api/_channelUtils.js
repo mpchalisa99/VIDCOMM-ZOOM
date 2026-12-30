@@ -89,13 +89,25 @@ export function isRoomEffectivelyLocked(room, now = Date.now()) {
   return false;
 }
 
+const SESSION_KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
 export function generateSessionKey() {
-  return crypto.randomBytes(12).toString('base64url');
+  let key = '';
+  for (let i = 0; i < 6; i++) {
+    key += SESSION_KEY_ALPHABET[crypto.randomInt(0, SESSION_KEY_ALPHABET.length)];
+  }
+  return key;
+}
+
+export function normalizeSessionKey(raw) {
+  return String(raw || '')
+    .trim()
+    .toUpperCase();
 }
 
 export function safeCompareKeys(a, b) {
-  const strA = String(a || '');
-  const strB = String(b || '');
+  const strA = normalizeSessionKey(a);
+  const strB = normalizeSessionKey(b);
   if (!strA || !strB) return false;
   const bufA = Buffer.from(strA, 'utf8');
   const bufB = Buffer.from(strB, 'utf8');

@@ -12,6 +12,7 @@ import {
   generateSessionKey,
   isRoomEffectivelyLocked,
   normalizeChannel,
+  normalizeSessionKey,
   parseRoomMetadata,
   safeCompareKeys,
   setPublicCorsHeaders,
@@ -83,7 +84,7 @@ export default async function handler(req, res) {
     const cleanIdentity = String(participantName).trim().slice(0, 80);
     const initialName = displayName ? String(displayName).trim().slice(0, 80) : cleanIdentity;
     const initialMetadata = metadata ? String(metadata) : undefined;
-    const providedSessionKey = String(rawSessionKey ?? rawKey ?? '').trim();
+    const providedSessionKey = normalizeSessionKey(rawSessionKey ?? rawKey);
 
     // Normalisasi channel fonetik militer (ALPHA..HOTEL) jika disertakan atau terdeteksi pada nama room
     const explicitChannel = rawChannel !== undefined && rawChannel !== '' ? normalizeChannel(rawChannel) : '';
@@ -126,16 +127,16 @@ export default async function handler(req, res) {
 
           if (!matchedRoom) {
             return res.status(403).json({
-              error:
-                'Channel sedang dipakai dan terkunci otomatis. Pilih channel lain atau masuk lewat QR/link undangan.',
+              error: 'Key salah atau belum diisi.',
               channelLocked: true,
+              invalidKey: true,
               channel: resolvedChannel,
             });
           }
 
           const matchedMeta = parseRoomMetadata(matchedRoom.metadata);
           finalRoomName = matchedRoom.name;
-          sessionKeyToReturn = String(matchedMeta.sessionKey || providedSessionKey);
+          sessionKeyToReturn = normalizeSessionKey(matchedMeta.sessionKey || providedSessionKey);
           isHost = Boolean(matchedMeta.hostIdentity && matchedMeta.hostIdentity === cleanIdentity);
           isLocked = true;
         } else {
