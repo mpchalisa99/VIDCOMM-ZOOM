@@ -732,7 +732,7 @@ function PWAInstallButton({ compact = false }) {
       <button
         type="button"
         onClick={handleClick}
-        className={`rounded-xl border font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-sm hover:opacity-90 active:scale-95 ${
+        className={`rounded-xl border font-bold tracking-normal uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-sm hover:opacity-90 active:scale-95 ${
           compact ? 'px-2 py-1 text-[10px] sm:text-xs' : 'px-3 py-1.5 text-xs'
         }`}
         style={{
@@ -772,7 +772,7 @@ function PWAInstallButton({ compact = false }) {
                   <h3 className="text-xs sm:text-sm font-bold uppercase leading-snug">
                     PASANG ZOOMAU KE HP
                   </h3>
-                  <p className="text-[10px] opacity-80 font-semibold tracking-wider">
+                  <p className="text-[10px] opacity-80 font-semibold tracking-normal">
                     APK STANDALONE FULLSCREEN
                   </p>
                 </div>
@@ -794,7 +794,7 @@ function PWAInstallButton({ compact = false }) {
                   await triggerInstall();
                   setShowGuideModal(false);
                 }}
-                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-98"
+                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs tracking-normal uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-98"
                 style={{
                   backgroundColor: 'var(--color-accent)',
                   color: 'var(--color-accent-text)',
@@ -833,7 +833,7 @@ function PWAInstallButton({ compact = false }) {
             <button
               type="button"
               onClick={() => setShowGuideModal(false)}
-              className="w-full py-2 rounded-xl border font-bold text-xs tracking-wider uppercase cursor-pointer hover:opacity-80 transition"
+              className="w-full py-2 rounded-xl border font-bold text-xs tracking-normal uppercase cursor-pointer hover:opacity-80 transition"
               style={{
                 backgroundColor: 'var(--color-surface-subtle)',
                 borderColor: 'var(--color-border-subtle)',
@@ -893,7 +893,7 @@ function PWAInstallBanner() {
                 PASANG ZOOMAU (APK)
               </span>
               <span
-                className="text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider"
+                className="text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-normal"
                 style={{
                   backgroundColor: 'var(--color-surface-subtle)',
                   color: 'var(--color-accent)',
@@ -913,7 +913,7 @@ function PWAInstallBanner() {
           <button
             type="button"
             onClick={handleInstallClick}
-            className="px-3 py-2 sm:px-4 sm:py-2 rounded-xl font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 cursor-pointer shadow-sm hover:opacity-90 active:scale-95 transition"
+            className="px-3 py-2 sm:px-4 sm:py-2 rounded-xl font-bold text-xs tracking-normal uppercase flex items-center gap-1.5 cursor-pointer shadow-sm hover:opacity-90 active:scale-95 transition"
             style={{
               backgroundColor: 'var(--color-accent)',
               color: 'var(--color-accent-text)',
@@ -961,7 +961,7 @@ function PWAInstallBanner() {
                   <h3 className="text-xs sm:text-sm font-bold uppercase leading-snug">
                     PASANG ZOOMAU KE HP
                   </h3>
-                  <p className="text-[10px] opacity-80 font-semibold tracking-wider">
+                  <p className="text-[10px] opacity-80 font-semibold tracking-normal">
                     APK STANDALONE FULLSCREEN
                   </p>
                 </div>
@@ -983,7 +983,7 @@ function PWAInstallBanner() {
                   await triggerInstall();
                   setShowGuideModal(false);
                 }}
-                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-98"
+                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs tracking-normal uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-98"
                 style={{
                   backgroundColor: 'var(--color-accent)',
                   color: 'var(--color-accent-text)',
@@ -1022,7 +1022,7 @@ function PWAInstallBanner() {
             <button
               type="button"
               onClick={() => setShowGuideModal(false)}
-              className="w-full py-2 rounded-xl border font-bold text-xs tracking-wider uppercase cursor-pointer hover:opacity-80 transition"
+              className="w-full py-2 rounded-xl border font-bold text-xs tracking-normal uppercase cursor-pointer hover:opacity-80 transition"
               style={{
                 backgroundColor: 'var(--color-surface-subtle)',
                 borderColor: 'var(--color-border-subtle)',
@@ -1234,7 +1234,7 @@ function SettingsSheetModal({
           {/* 1. PILIHAN TEMA (6 TEMA) */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+              <h4 className="text-xs font-bold uppercase tracking-normal flex items-center gap-1.5 opacity-90">
                 <Palette className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
                 <span>Tema Tampilan</span>
               </h4>
@@ -1291,7 +1291,7 @@ function SettingsSheetModal({
               className="space-y-2.5 pt-4 border-t"
               style={{ borderColor: 'var(--color-border-subtle)' }}
             >
-              <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+              <h4 className="text-xs font-bold uppercase tracking-normal flex items-center gap-1.5 opacity-90">
                 <Layout className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
                 <span>Tampilan Rapat</span>
               </h4>
@@ -1343,7 +1343,7 @@ function SettingsSheetModal({
             className="space-y-2.5 pt-4 border-t"
             style={{ borderColor: 'var(--color-border-subtle)' }}
           >
-            <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+            <h4 className="text-xs font-bold uppercase tracking-normal flex items-center gap-1.5 opacity-90">
               <Camera className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
               <span>Perangkat Audio & Video</span>
             </h4>
@@ -1441,7 +1441,7 @@ function SettingsSheetModal({
               className="space-y-2.5 pt-4 border-t"
               style={{ borderColor: 'var(--color-border-subtle)' }}
             >
-              <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+              <h4 className="text-xs font-bold uppercase tracking-normal flex items-center gap-1.5 opacity-90">
                 <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
                 <span>Fitur Rapat</span>
               </h4>
@@ -1532,7 +1532,7 @@ function SettingsSheetModal({
             className="space-y-2.5 pt-4 border-t"
             style={{ borderColor: 'var(--color-border-subtle)' }}
           >
-            <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
+            <h4 className="text-xs font-bold uppercase tracking-normal flex items-center gap-1.5 opacity-90">
               <Shield className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
               <span>Keamanan Koneksi & Undangan</span>
             </h4>
@@ -1558,7 +1558,7 @@ function SettingsSheetModal({
                   {roomName && (
                     <div className="flex items-center justify-between gap-2">
                       <span className="opacity-75">Ruang Rapat</span>
-                      <span className="font-mono font-semibold truncate max-w-[190px]">
+                      <span className="font-semibold truncate max-w-[190px]">
                         {roomName}
                       </span>
                     </div>
@@ -1578,7 +1578,7 @@ function SettingsSheetModal({
                             setTimeout(() => setKeyCopied(false), 2000);
                           }
                         }}
-                        className="px-2 py-0.5 rounded-lg border font-mono font-extrabold tracking-widest flex items-center gap-1.5 cursor-pointer hover:opacity-85 transition"
+                        className="px-2 py-0.5 rounded-lg border font-key-code font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-85 transition"
                         style={{
                           backgroundColor: 'var(--color-badge-bg)',
                           borderColor: 'var(--color-accent)',
@@ -1657,7 +1657,7 @@ function SettingsSheetModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition cursor-pointer active:scale-95"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-normal transition cursor-pointer active:scale-95"
             style={{
               backgroundColor: 'var(--color-surface-hover)',
               color: 'var(--color-text)',
@@ -1800,7 +1800,7 @@ function ShareSheetModal({
               <div className="flex items-center gap-2 text-xs font-bold">
                 <KeyRound className="w-4 h-4 shrink-0" style={{ color: 'var(--color-accent)' }} />
                 <span>Key:</span>
-                <span className="font-mono tracking-widest text-sm">{cleanKey}</span>
+                <span className="font-key-code font-bold text-sm">{cleanKey}</span>
               </div>
               <button
                 type="button"
@@ -1913,7 +1913,7 @@ function ShareSheetModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition cursor-pointer active:scale-95"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-normal transition cursor-pointer active:scale-95"
             style={{
               backgroundColor: 'var(--color-surface-hover)',
               color: 'var(--color-text)',
@@ -2213,7 +2213,7 @@ function InCallHeaderBar({
               ZoomAU · {roomName}
             </h1>
             <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider shrink-0 border"
+              className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-normal shrink-0 border"
               style={{
                 backgroundColor: 'var(--color-surface-subtle)',
                 borderColor: 'var(--color-accent)',
@@ -2233,7 +2233,7 @@ function InCallHeaderBar({
                     setTimeout(() => setKeyCopied(false), 2000);
                   }
                 }}
-                className="px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold tracking-wider shrink-0 border flex items-center gap-1 cursor-pointer hover:opacity-85 transition"
+                className="px-2 py-0.5 rounded-md text-[10px] font-key-code font-bold shrink-0 border flex items-center gap-1 cursor-pointer hover:opacity-85 transition"
                 style={{
                   backgroundColor: 'var(--color-badge-bg)',
                   borderColor: 'var(--color-accent)',
@@ -3107,7 +3107,7 @@ function InCallWorkspace({
                   <span>Sebelumnya</span>
                 </button>
 
-                <span className="font-bold text-[11px] opacity-80 uppercase tracking-wider">
+                <span className="font-bold text-[11px] opacity-80 uppercase tracking-normal">
                   Halaman {galleryPage + 1} / {totalGalleryPages} ({galleryItems.length} Peserta)
                 </span>
 
@@ -3380,7 +3380,7 @@ function RenamePromptModal({ isOpen, onClose, currentName, onConfirmRename }) {
           <div className="flex items-center gap-2">
             <Edit3 className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
             <div>
-              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-normal">
                 UBAH NAMA / CALLSIGN
               </h3>
               <p className="text-[10px] opacity-75">Terapkan seketika ke seluruh peserta</p>
@@ -3505,7 +3505,7 @@ function RealTimeChatOverlay({ isOpen, onClose, localCallsign, onUnreadChange })
         <div className="flex items-center gap-2">
           <MessageSquare className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
           <div>
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-normal">
               OBROLAN RAPAT
             </h3>
             <p className="text-[10px] opacity-75">WebRTC Data Channel Real-time</p>
@@ -3823,10 +3823,10 @@ function AudioRecordingResultModal({ isOpen, onClose, recordedData }) {
               <Mic className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-normal">
                 REKAMAN AUDIO SELESAI
               </h3>
-              <p className="text-[10px] opacity-75 font-mono">
+              <p className="text-[10px] opacity-75 ">
                 Hemat Ukuran · {recordedData.sizeText}
               </p>
             </div>
@@ -3853,7 +3853,7 @@ function AudioRecordingResultModal({ isOpen, onClose, recordedData }) {
               <Volume2 className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
               Dengarkan Rekaman:
             </span>
-            <span className="font-mono font-bold" style={{ color: 'var(--color-accent)' }}>
+            <span className="font-bold" style={{ color: 'var(--color-accent)' }}>
               {recordedData.durationText}
             </span>
           </div>
@@ -3869,7 +3869,7 @@ function AudioRecordingResultModal({ isOpen, onClose, recordedData }) {
             }}
           >
             <div className="text-[10px] opacity-75 font-bold uppercase">DURASI</div>
-            <div className="font-mono font-bold mt-0.5">{recordedData.durationText}</div>
+            <div className="font-bold mt-0.5">{recordedData.durationText}</div>
           </div>
           <div
             className="p-2 rounded-xl border"
@@ -3879,7 +3879,7 @@ function AudioRecordingResultModal({ isOpen, onClose, recordedData }) {
             }}
           >
             <div className="text-[10px] opacity-75 font-bold uppercase">UKURAN FILE</div>
-            <div className="font-mono font-bold mt-0.5">{recordedData.sizeText}</div>
+            <div className="font-bold mt-0.5">{recordedData.sizeText}</div>
           </div>
         </div>
 
@@ -3934,7 +3934,7 @@ function AudioRecorderErrorModal({ isOpen, onClose, errorMessage }) {
         <div className="flex items-center gap-2.5 border-b pb-2.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
           <AlertCircle className="w-5 h-5 text-amber-500 shrink-0" />
           <div>
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-normal">
               KENDALA REKAM AUDIO
             </h3>
             <p className="text-[10px] opacity-75">Izin Mikrofon / MediaRecorder</p>
@@ -4189,7 +4189,7 @@ function VoiceToTextDrawer({ isOpen, onClose, voiceState, roomName }) {
         <div className="flex items-center gap-2">
           <FileText className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
           <div>
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-normal">
               TRANSKRIPSI UCAPAN (VTT)
             </h3>
             <p className="text-[10px] opacity-75">Bahasa Indonesia (id-ID)</p>
@@ -4278,7 +4278,7 @@ function VoiceToTextDrawer({ isOpen, onClose, voiceState, roomName }) {
             >
               <div className="flex items-center justify-between gap-2 text-[10px] opacity-80">
                 <span className="font-bold">{item.speaker}</span>
-                <span className="font-mono">[{item.timestamp}]</span>
+                <span className="">[{item.timestamp}]</span>
               </div>
               <p className="text-xs leading-relaxed select-text">{item.text}</p>
             </div>
@@ -4287,7 +4287,7 @@ function VoiceToTextDrawer({ isOpen, onClose, voiceState, roomName }) {
 
         {voiceState.interimText && (
           <div
-            className="p-2.5 rounded-xl border text-xs italic font-mono flex items-center gap-2 animate-pulse"
+            className="p-2.5 rounded-xl border text-xs flex items-center gap-2 animate-pulse"
             style={{
               backgroundColor: 'var(--color-surface-subtle)',
               borderColor: 'var(--color-accent)',
@@ -4971,10 +4971,10 @@ export default function App() {
             <ZoomAuLightningLogo className="w-14 h-14 animate-pulse" />
             <TniAuLogo className="w-14 h-14 animate-pulse" />
           </div>
-          <h2 className="text-base sm:text-xl font-bold uppercase tracking-wider">
+          <h2 className="text-base sm:text-xl font-bold uppercase tracking-normal">
             MEMPROSES TAUTAN RAPAT...
           </h2>
-          <p className="text-xs sm:text-sm opacity-80 mt-1 font-mono">
+          <p className="text-xs sm:text-sm opacity-80 mt-1 ">
             ROOM: {roomName} · {participantName}
           </p>
         </div>
@@ -5082,7 +5082,7 @@ export default function App() {
                     <div className="flex items-center justify-between mb-1">
                       <label
                         htmlFor="channel-select"
-                        className="block text-xs font-bold uppercase tracking-wider opacity-80"
+                        className="block text-xs font-bold uppercase tracking-normal opacity-80"
                       >
                         Channel Fonetik
                       </label>
@@ -5188,7 +5188,7 @@ export default function App() {
                         <div>
                           <label
                             htmlFor="channel-key-input"
-                            className="block text-[10px] font-bold uppercase tracking-wider opacity-85 mb-1"
+                            className="block text-[10px] font-bold uppercase tracking-normal opacity-85 mb-1"
                           >
                             Masukkan Key Channel
                           </label>
@@ -5205,7 +5205,7 @@ export default function App() {
                               placeholder="Contoh: K7M2P9"
                               maxLength={24}
                               autoComplete="off"
-                              className="w-full pl-9 pr-3 py-2 text-sm font-mono font-extrabold tracking-widest uppercase rounded-xl border focus:outline-none focus:ring-2"
+                              className="w-full pl-9 pr-3 py-2 text-sm font-key-code font-bold uppercase rounded-xl border focus:outline-none focus:ring-2"
                               style={{
                                 backgroundColor: 'var(--color-input-bg)',
                                 borderColor: manualChannelKey
@@ -5229,11 +5229,11 @@ export default function App() {
                     <div className="flex items-center justify-between mb-1">
                       <label
                         htmlFor="room-id-input"
-                        className="block text-xs font-bold uppercase tracking-wider opacity-80"
+                        className="block text-xs font-bold uppercase tracking-normal opacity-80"
                       >
                         ID Rapat (Room ID)
                       </label>
-                      <span className="text-[10px] font-mono opacity-65">
+                      <span className="text-[10px] opacity-65">
                         {formatChannelRoomName(selectedChannel, roomName)}
                       </span>
                     </div>
@@ -5260,7 +5260,7 @@ export default function App() {
                     <div className="flex items-center justify-between mb-1">
                       <label
                         htmlFor="callsign-input"
-                        className="block text-xs font-bold uppercase tracking-wider opacity-80"
+                        className="block text-xs font-bold uppercase tracking-normal opacity-80"
                       >
                         Nama Anda / Callsign
                       </label>
@@ -5294,7 +5294,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={isLoading || isCallsignEmpty}
-                    className="w-full h-12 rounded-xl font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="w-full h-12 rounded-xl font-bold text-sm uppercase tracking-normal flex items-center justify-center gap-2 shadow-lg transition cursor-pointer active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed"
                     style={{
                       backgroundColor: 'var(--color-accent)',
                       color: 'var(--color-accent-text)',
@@ -5405,7 +5405,7 @@ export default function App() {
                               </span>
                             </div>
                             {localGps.latLngText && (
-                              <p className="font-mono mt-0.5 truncate">{localGps.latLngText} ({localGps.location || 'Lokasi terdeteksi'})</p>
+                              <p className="mt-0.5 truncate">{localGps.latLngText} ({localGps.location || 'Lokasi terdeteksi'})</p>
                             )}
                           </div>
                         </div>
@@ -5440,11 +5440,11 @@ export default function App() {
                               <Radio className="w-3 h-3" style={{ color: 'var(--color-accent)' }} />
                               <span>Backend Token LiveKit:</span>
                             </span>
-                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded-md font-semibold" style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-accent)' }}>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded-md font-semibold" style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-accent)' }}>
                               Vercel Production
                             </span>
                           </div>
-                          <p className="opacity-75 font-mono text-[9.5px] truncate">
+                          <p className="opacity-75 text-[9.5px] truncate">
                             {API_BASE_URL}/api/livekit-token
                           </p>
                         </div>
@@ -5574,7 +5574,7 @@ export default function App() {
           >
             <div className="w-full flex items-center justify-between border-b pb-2.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
               <div className="text-left">
-                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-normal">
                   QR UNDANGAN RAPAT
                 </h3>
                 <p className="text-[10px] opacity-75">
@@ -5601,7 +5601,7 @@ export default function App() {
             </div>
 
             <div
-              className="text-[11px] font-mono break-all opacity-85 px-2.5 py-2 rounded-lg border w-full text-center space-y-1"
+              className="text-[11px] break-all opacity-85 px-2.5 py-2 rounded-lg border w-full text-center space-y-1"
               style={{
                 backgroundColor: 'var(--color-surface-subtle)',
                 borderColor: 'var(--color-border-subtle)',
@@ -5613,7 +5613,7 @@ export default function App() {
               <div>Room: {cleanRoomParam}</div>
               {cleanSessionKeyParam && (
                 <div className="pt-1 flex flex-col items-center gap-1">
-                  <div className="text-xs font-extrabold tracking-widest flex items-center gap-1.5" style={{ color: 'var(--color-text)' }}>
+                  <div className="text-xs font-key-code font-bold flex items-center gap-1.5" style={{ color: 'var(--color-text)' }}>
                     <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
                     <span>Key: {cleanSessionKeyParam}</span>
                   </div>
@@ -5629,7 +5629,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleShareVtcLink}
-                className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-md transition active:scale-95"
+                className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-normal flex items-center justify-center gap-2 cursor-pointer shadow-md transition active:scale-95"
                 style={{
                   backgroundColor: 'var(--color-accent)',
                   color: 'var(--color-accent-text)',
@@ -5643,7 +5643,7 @@ export default function App() {
                 href={presentationChromeUrl || '#'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full py-2 rounded-xl font-bold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer bg-blue-600 hover:bg-blue-500 text-white shadow transition active:scale-95"
+                className="w-full py-2 rounded-xl font-bold text-[11px] uppercase tracking-normal flex items-center justify-center gap-1.5 cursor-pointer bg-blue-600 hover:bg-blue-500 text-white shadow transition active:scale-95"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Presentasi via Chrome (Bebas-Echo)</span>

@@ -182,15 +182,42 @@
     background: var(--color-bg-gradient);
     background-color: var(--color-bg);
     color: var(--color-text);
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: Arial, "Helvetica Neue", Helvetica, Roboto, sans-serif;
+    letter-spacing: normal;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
     transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  button,
+  input,
+  select,
+  textarea,
+  label,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  p,
+  a {
+    font-family: Arial, "Helvetica Neue", Helvetica, Roboto, sans-serif;
+    letter-spacing: normal;
   }
 
   select option {
     background-color: var(--color-bg);
     color: var(--color-text);
   }
+}
+
+/* Monospace khusus untuk kode "Key: XXXXXX" agar karakter mirip (O vs 0, I vs 1) mudah dibedakan */
+.font-key-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+  font-variant-numeric: slashed-zero tabular-nums;
+  letter-spacing: 0.14em;
 }
 
 /* Pola loreng militer sangat halus di atas gradasi zaitun monokrom */
@@ -215,6 +242,8 @@
 .lk-room-container,
 .lk-video-conference,
 .lk-video-conference-inner {
+  --lk-font-family: Arial, "Helvetica Neue", Helvetica, Roboto, sans-serif !important;
+  font-family: Arial, "Helvetica Neue", Helvetica, Roboto, sans-serif !important;
   height: 100% !important;
   max-height: 100% !important;
   width: 100% !important;
