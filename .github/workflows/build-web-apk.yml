@@ -1,109 +1,53 @@
-name: Build APK from Vercel URL (ZoomAU)
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
-
-      - name: Init Capacitor wrapper pointing to Vercel URL
-        run: |
-          mkdir -p cap-wrapper/www
-          cat <<'EOF' > cap-wrapper/www/index.html
-          <!doctype html><html><head><meta charset="utf-8"><title>ZoomAU</title></head><body>Memuat ZoomAU...</body></html>
-          EOF
-          cd cap-wrapper
-          npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          cat <<'EOF' > capacitor.config.json
-          {
-            "appId": "id.mil.tniau.diskomlekau.zoomau",
-            "appName": "ZoomAU",
-            "webDir": "www",
-            "server": {
-              "url": "https://vidcomm-zoom.vercel.app/",
-              "cleartext": false
-            }
-          }
-          EOF
-          npx cap add android
-
-      - name: Add permissions & optional icon from repo
-        run: |
-          python3 - <<'EOF'
-          p = "cap-wrapper/android/app/src/main/AndroidManifest.xml"
-          txt = open(p, encoding="utf-8").read()
-          perms = [
-              "android.permission.CAMERA",
-              "android.permission.RECORD_AUDIO",
-              "android.permission.MODIFY_AUDIO_SETTINGS",
-              "android.permission.ACCESS_FINE_LOCATION",
-              "android.permission.ACCESS_COARSE_LOCATION",
-              "android.permission.WAKE_LOCK",
-          ]
-          for perm in perms:
-              tag = f'<uses-permission android:name="{perm}" />'
-              if tag not in txt:
-                  txt = txt.replace("<application", tag + "\n    <application", 1)
-          open(p, "w", encoding="utf-8").write(txt)
-          EOF
-
-          if [ -f "public/icon-zoomau.png" ]; then
-            python3 - <<'EOF'
-            import os
-            from PIL import Image
-            img = Image.open("public/icon-zoomau.png").convert("RGBA")
-            w, h = img.size
-            s = min(w, h)
-            img = img.crop(((w-s)//2, (h-s)//2, (w+s)//2, (h+s)//2))
-            for folder, px in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
-                d = f"cap-wrapper/android/app/src/main/res/{folder}"
-                os.makedirs(d, exist_ok=True)
-                r = img.resize((px, px), Image.Resampling.LANCZOS)
-                for n in ("ic_launcher.png","ic_launcher_round.png","ic_launcher_foreground.png"):
-                    r.save(os.path.join(d, n))
-            EOF
-          fi
-
-      - name: Build Debug APK
-        working-directory: cap-wrapper/android
-        run: |
-          chmod +x gradlew
-          for i in 1 2 3; do
-            ./gradlew assembleDebug --no-daemon && exit 0
-            sleep 25
-          done
-          exit 1
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: zoomau-vercel-apk
-          path: cap-wrapper/android/app/build/outputs/apk/debug/app-debug.apk
+mpchalisa99
+VIDCOMM-ZOOM
+Repository navigation
+Code
+Issues
+Pull requests
+Actions
+Projects
+Wiki
+Security and quality
+Insights
+Settings
+Files
+Go to file
+t
+T
+.github/workflows
+build-apk.yml.
+build-web-apk.yml
+main.yml
+api
+public
+src
+.env.example
+.gitignore
+bun.lock
+iconsss.png
+index.html
+metadata.json
+package.json
+server.ts
+tsconfig.json
+vercel.json
+vite.config.ts
+VIDCOMM-ZOOM/.github
+/workflows/
+mpchalisa99
+mpchalisa99
+Create build-web-apk.yml
+489db5b
+ · 
+21 minutes ago
+Name	Last commit message	Last commit date
+..
+build-apk.yml.
+Update build-apk.yml.
+37 minutes ago
+build-web-apk.yml
+Create build-web-apk.yml
+21 minutes ago
+main.yml
+Create main.yml
+50 minutes ago
