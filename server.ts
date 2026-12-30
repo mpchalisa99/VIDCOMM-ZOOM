@@ -15,12 +15,20 @@ async function startServer() {
 
   app.use(express.json());
 
-  // Mount Vercel serverless handler at /api/token so it works identically in local/preview & Vercel
+  // Mount Vercel serverless handlers at /api/livekit-token and /api/token
+  app.all('/api/livekit-token', async (req, res) => {
+    await tokenHandler(req, res);
+  });
   app.all('/api/token', async (req, res) => {
     await tokenHandler(req, res);
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    // Intercept any stale dev SW register scripts from previous cache
+    app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.send('export default function registerDevSW() {};');
+    });
     const vitePromise = import('vite').then(({ createServer: createViteServer }) =>
       createViteServer({
         server: {

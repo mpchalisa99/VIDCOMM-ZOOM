@@ -1,39 +1,32 @@
 /**
  * ============================================================================
  * FILE FRONTEND: src/App.jsx
- * TACTICAL VIDCOMM DISKOMLEKAU — 100% PRODUCTION WEBRTC LIVEKIT & PWA
+ * ZOOMAU TACTICAL VIDCOMM DISKOMLEKAU — 100% PRODUCTION WEBRTC & PWA
  *
- * 5 DOKTRIN OPERASIONAL:
- * 1. LOBBY & SHARE LINK (AWALAN KOSONG):
- *    - State default Callsign/NRP adalah `""` (string kosong). Tombol "GABUNG RAPAT"
- *      disabled jika Callsign belum diisi.
- *    - Tombol "SHARE LINK VTC" di Lobby dan di Control Bar (IN_CALL) menggunakan
- *      Web Share API (`navigator.share`) di HP dengan fallback `navigator.clipboard.writeText`
- *      di Desktop.
- * 2. SMART GRID 4 KOTAK (PRIORITAS SUARA & SCREEN SHARE):
- *    - Custom Layout Grid tanpa `<VideoConference />` bawaan.
- *    - Menggunakan `useParticipants()` dan mengurutkan otomatis dengan prioritas:
- *      (1) Peserta yang sedang Share Screen, (2) Active Speaker (`isSpeaking`),
- *      (3) Peserta diam.
- *    - Pagination (Tombol Geser Prev/Next transparan) membatasi maksimal 4 kotak
- *      (`grid-cols-2 grid-rows-2`) per halaman.
- * 3. OVERLAY HUD TAKTIS (IDENTITAS & GPS TRANSPARAN):
- *    - Saat masuk `IN_CALL`, mengeksekusi `navigator.geolocation.getCurrentPosition()`
- *      dan Reverse Geocoding ke Nominatim OpenStreetMap (`https://nominatim.openstreetmap.org/reverse`).
- *    - Menyimpan & menyebarkan ke metadata LiveKit:
- *      `localParticipant.setMetadata(JSON.stringify({ callsign, lat, lng, location }))`.
- *    - Komponen `<CustomParticipantTile />` merender overlay:
- *      `absolute bottom-1 left-1 right-1 z-50 bg-black/50 backdrop-blur-sm text-white text-[9px] md:text-[11px] p-1 font-mono rounded`
- *      dengan format: "CALLSIGN | LAT,LNG | NAMA LOKASI".
- * 4. FITUR UBAH NAMA DI TENGAH RAPAT:
- *    - Tombol "UBAH SANDI/NAMA" di Custom Control Bar mengeksekusi perubahan nama
- *      secara real-time ke seluruh klien via `localParticipant.updateName(newName)` /
- *      `localParticipant.setName(newName)` dan `localParticipant.setMetadata(...)`.
- * 5. PENYESUAIAN CONTROL BAR:
- *    - Menyembunyikan tombol "Share Screen" jika dibuka di Mobile, dan menampilkannya
- *      hanya di Desktop.
- *    - Tombol Switch Camera (Pindah Kamera Depan/Belakang) memanfaatkan video track
- *      (`restartTrack` & `room.switchActiveDevice`).
+ * FITUR UTAMA & DESAIN:
+ * 1. TATA LETAK & ALUR MIRIP ZOOM ASLI (RAMAH AWAM):
+ *    - Halaman awal ringkas 3 kolom: Room ID, Callsign/Nama, dan Tombol "GABUNG RAPAT".
+ *    - Pengaturan teknis, sandi, enkripsi AES-256-GCM, dan GPS telemetri berada
+ *      di dalam menu "Lanjutan & Keamanan" yang rapi dan tidak membingungkan.
+ *    - Di dalam rapat: Layar penuh 100dvh, Video Utama besar di tengah (Speaker View)
+ *      dengan strip thumbnail peserta di atas + tombol navigasi halaman (50 peserta/halaman).
+ *    - View Switcher: Dukungan beralih ke "Tampilan Galeri" (Gallery Grid) ala Zoom.
+ *    - 1 Floating Bottom Bar bergaya Zoom: 9 kontrol utama (Mic, Kamera, Flip, Rekam,
+ *      VTT, Chat, Peserta, Tema, Keluar) dengan ikon besar, label 1 kata, touch target >= 44px,
+ *      dan padding env(safe-area-inset-bottom).
+ *    - Status & tooltip bahasa Indonesia jelas saat mic/kamera/rekam aktif.
+ *    - Tombol atau badge "AUDIO ONLY" dihapus total; video langsung aktif saat masuk room!
+ *
+ * 2. PEMILIH 4 TEMA INSTAN (SIMPAN OTOMATIS DI LOCALSTORAGE):
+ *    - Loreng Militer (Camo zaitun gelap & khaki)
+ *    - Tactical Black (Hitam pekat slate & merah petir ZoomAU)
+ *    - Biru Putih (Latar bersih putih & biru Zoom resmi)
+ *    - Pink (Soft rose blush & magenta)
+ *    - Terapkan seketika via CSS variables (:root / [data-theme]) tanpa reload.
+ *
+ * 3. PERTAHANKAN FITUR & STABILITAS:
+ *    - Rekam audio rapat hemat file (Opus 28 kbps), Voice-to-Text id-ID,
+ *      enkripsi AES-256-GCM opsional, badge WSS/SRTP akurat, dan anti-force-close.
  * ============================================================================
  */
 
@@ -53,7 +46,7 @@ import {
   useChat,
   ParticipantContextIfNeeded,
 } from '@livekit/components-react';
-import { ConnectionState, ConnectionQuality, Track } from 'livekit-client';
+import { ConnectionState, ConnectionQuality, DisconnectReason, Track } from 'livekit-client';
 import '@livekit/components-styles';
 import {
   Shield,
@@ -67,8 +60,6 @@ import {
   WifiOff,
   QrCode,
   X,
-  ZapOff,
-  Zap,
   MessageSquare,
   Send,
   Copy,
@@ -84,9 +75,12 @@ import {
   Share2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Volume2,
   MonitorUp,
   Video,
+  VideoOff,
   Disc,
   Square,
   FileText,
@@ -94,19 +88,133 @@ import {
   MicOff,
   AlertCircle,
   Trash2,
+  Palette,
+  Layout,
+  Grid,
+  Maximize2,
+  Pin,
+  PinOff,
+  Info,
 } from 'lucide-react';
 
-// 1. DOKTRIN 1: State Default Callsign/NRP wajib "" (string kosong)
+// Konstanta Default & Backend
+export const API_BASE_URL = 'https://vidcomm-zoom.vercel.app';
 const DEFAULT_CALLSIGN = '';
 const DEFAULT_ROOM_NAME = 'yes';
 const DEFAULT_SANDI = 'yes';
-const MAX_TILES_PER_PAGE = 4;
+const MAX_GALLERY_TILES_PER_PAGE = 8; // Batas render aman per halaman agar hemat CPU/GPU & anti force-close
+
+/**
+ * Mendapatkan daftar endpoint token LiveKit berurutan:
+ * - Pada APK, Capacitor, WebView, atau origin non-*.vercel.app (localhost, sandbox AI Studio):
+ *   Seluruh pemanggilan wajib memprioritaskan `${API_BASE_URL}/api/livekit-token` dengan mode: "cors".
+ * - Fallback berurutan:
+ *   1. ${API_BASE_URL}/api/livekit-token
+ *   2. ${API_BASE_URL}/api/token
+ *   3. /api/livekit-token
+ *   4. /api/token
+ */
+function getLiveKitTokenEndpoints() {
+  const isVercelOrigin =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'vidcomm-zoom.vercel.app' ||
+      window.location.hostname.endsWith('.vercel.app'));
+
+  if (isVercelOrigin) {
+    return [
+      '/api/livekit-token',
+      '/api/token',
+      `${API_BASE_URL}/api/livekit-token`,
+      `${API_BASE_URL}/api/token`,
+    ];
+  }
+
+  // APK, Capacitor, WebView, local dev, atau sandbox AI Studio
+  return [
+    `${API_BASE_URL}/api/livekit-token`,
+    `${API_BASE_URL}/api/token`,
+    '/api/livekit-token',
+    '/api/token',
+  ];
+}
 
 const LOGO_DISKOMLEKAU_SRC = '/assets/aistudio/1794622160588_bf320b0e-picsay__1__166e4b0f.png';
 const LOGO_TNI_AU_SRC = '/assets/aistudio/1792503945296_954409ac.jpg';
 
+// Definisi 4 Tema Instan ZoomAU
+const THEMES = [
+  {
+    id: 'tactical',
+    name: 'Tactical Black',
+    badge: 'Taktis',
+    desc: 'Hitam pekat slate (#0b0f14), aksen merah petir ZoomAU (#ef4444), border tipis modern.',
+    bgPreview: '#0b0f14',
+    cardPreview: '#161f2c',
+    accentColor: '#ef4444',
+    textColor: '#f8fafc',
+  },
+  {
+    id: 'camo',
+    name: 'Loreng Militer',
+    badge: 'Militer',
+    desc: 'Latar pola camo zaitun gelap (#2b3324 / #1b2117), aksen pasir/khaki (#c2b280), kontras tinggi.',
+    bgPreview: '#151b12',
+    cardPreview: '#222d1c',
+    accentColor: '#c2b280',
+    textColor: '#f5f5f0',
+  },
+  {
+    id: 'blue',
+    name: 'Biru Putih',
+    badge: 'Zoom Asli',
+    desc: 'Latar bersih putih/abu muda (#f8fafc), kartu putih, aksen biru Zoom resmi (#0b5cff).',
+    bgPreview: '#f8fafc',
+    cardPreview: '#ffffff',
+    accentColor: '#0b5cff',
+    textColor: '#0f172a',
+  },
+  {
+    id: 'pink',
+    name: 'Pink',
+    badge: 'Rose Blush',
+    desc: 'Latar lembut rose/blush (#fff1f5 / #fce7f3), aksen magenta (#db2777), teks gelap berkontras tinggi.',
+    bgPreview: '#fff1f5',
+    cardPreview: '#ffffff',
+    accentColor: '#db2777',
+    textColor: '#4c0519',
+  },
+];
+
 /**
- * Generator Callsign Acak Otomatis untuk Prajurit yang Join via Deep Link QR
+ * Hook Manajemen 4 Tema Instan dengan Sinkronisasi Otomatis ke localStorage
+ */
+function useAppTheme() {
+  const [theme, setThemeState] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('zoomau_theme') || 'tactical';
+    }
+    return 'tactical';
+  });
+
+  const setTheme = useCallback((newTheme) => {
+    setThemeState(newTheme);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('zoomau_theme', newTheme);
+      document.documentElement.setAttribute('data-theme', newTheme);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+  }, [theme]);
+
+  return { theme, setTheme, themes: THEMES };
+}
+
+/**
+ * Generator Callsign Acak Otomatis jika Join via Deep Link tanpa nama
  */
 function generateRandomCallsign() {
   const randomNumber = Math.floor(10 + Math.random() * 90);
@@ -130,10 +238,7 @@ function parseParticipantMetadata(participant) {
 }
 
 /**
- * ============================================================================
- * HOOK DETEKSI PERANGKAT MOBILE VS DESKTOP (DOKTRIN 5)
- * Menyembunyikan Share Screen pada perangkat Mobile agar tidak memicu error OS
- * ============================================================================
+ * Hook Deteksi Perangkat Mobile vs Desktop
  */
 function useIsMobileDevice() {
   const [isMobile, setIsMobile] = useState(() => {
@@ -159,11 +264,7 @@ function useIsMobileDevice() {
 }
 
 /**
- * ============================================================================
- * HOOK GEOLOCATION & REVERSE GEOCODING NOMINATIM OPENSTREETMAP (DOKTRIN 3)
- * Mengeksekusi `navigator.geolocation.getCurrentPosition()` dan mengambil
- * nama "Kecamatan/Kota" dari `https://nominatim.openstreetmap.org/reverse`
- * ============================================================================
+ * Hook Geolocation & Reverse Geocoding Nominatim OpenStreetMap
  */
 function useTacticalGpsLocation() {
   const [gpsState, setGpsState] = useState({
@@ -232,7 +333,7 @@ function useTacticalGpsLocation() {
         }
       }
     } catch {
-      // Fallback jika Nominatim sedang sibuk
+      // Fallback geocode
     }
 
     try {
@@ -256,7 +357,7 @@ function useTacticalGpsLocation() {
         }
       }
     } catch {
-      // Tetap tampilkan koordinat jika perangkat offline
+      // Tetap tampilkan koordinat jika offline
     }
   }, []);
 
@@ -342,9 +443,7 @@ function useTacticalGpsLocation() {
 }
 
 /**
- * ============================================================================
- * HOOK: PWA INSTALL PROMPT (`beforeinstallprompt` & Standalone Detector)
- * ============================================================================
+ * Hook PWA Install Prompt
  */
 function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -422,6 +521,9 @@ function usePWAInstall() {
   };
 }
 
+/**
+ * Tombol Pasang APK / PWA
+ */
 function PWAInstallButton({ compact = false }) {
   const { isInstallable, isInstalled, isIOS, triggerInstall } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -444,34 +546,47 @@ function PWAInstallButton({ compact = false }) {
       <button
         type="button"
         onClick={handleClick}
-        className={`rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-200 font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-[0_0_12px_rgba(56,189,248,0.2)] ${
-          compact ? 'px-2 py-1 text-[10px] sm:text-xs' : 'px-2.5 sm:px-3 py-1.5 text-xs'
+        className={`rounded-xl border font-bold tracking-wider uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-sm hover:opacity-90 active:scale-95 ${
+          compact ? 'px-2 py-1 text-[10px] sm:text-xs' : 'px-3 py-1.5 text-xs'
         }`}
-        title="Install TACTICAL VIDCOMM (APK Standalone) ke Layar HP"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+        title="Pasang ZoomAU ke Layar Utama HP (APK Standalone)"
       >
         <img
           src="/pwa-192x192.png"
-          alt="Icon VIDCOMM"
+          alt="Icon ZoomAU"
           className="w-4 h-4 rounded-full object-cover shrink-0"
         />
         <span>{compact ? 'APK' : 'PASANG APK'}</span>
       </button>
 
       {showGuideModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-slate-900 border border-sky-300/50 rounded-2xl p-5 shadow-[0_0_40px_rgba(56,189,248,0.25)] text-left space-y-3.5">
-            <div className="flex items-center justify-between border-b border-sky-300/25 pb-2.5">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="w-full max-w-sm rounded-2xl p-5 shadow-2xl border space-y-3.5 text-left"
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              borderColor: 'var(--color-border)',
+              color: 'var(--color-text)',
+            }}
+          >
+            <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
               <div className="flex items-center gap-2.5">
                 <img
                   src="/pwa-192x192.png"
-                  alt="VIDCOMM Icon"
-                  className="w-10 h-10 rounded-xl shadow-md border border-sky-400/50 shrink-0"
+                  alt="ZoomAU Icon"
+                  className="w-10 h-10 rounded-xl shadow border shrink-0"
+                  style={{ borderColor: 'var(--color-border)' }}
                 />
                 <div>
-                  <h3 className="text-xs sm:text-sm font-bold text-sky-300 uppercase leading-snug">
-                    PASANG VIDCOMM KE LAYAR HP
+                  <h3 className="text-xs sm:text-sm font-bold uppercase leading-snug">
+                    PASANG ZOOMAU KE HP
                   </h3>
-                  <p className="text-[10px] text-cyan-300 font-semibold tracking-wider">
+                  <p className="text-[10px] opacity-80 font-semibold tracking-wider">
                     APK STANDALONE FULLSCREEN
                   </p>
                 </div>
@@ -479,7 +594,8 @@ function PWAInstallButton({ compact = false }) {
               <button
                 type="button"
                 onClick={() => setShowGuideModal(false)}
-                className="p-1 rounded-lg bg-blue-950 border border-sky-300/30 text-sky-300 hover:bg-slate-800 cursor-pointer"
+                className="p-1 rounded-lg border hover:opacity-80 cursor-pointer"
+                style={{ borderColor: 'var(--color-border-subtle)' }}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -492,7 +608,11 @@ function PWAInstallButton({ compact = false }) {
                   await triggerInstall();
                   setShowGuideModal(false);
                 }}
-                className="w-full py-2.5 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(56,189,248,0.4)] cursor-pointer"
+                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-98"
+                style={{
+                  backgroundColor: 'var(--color-accent)',
+                  color: 'var(--color-accent-text)',
+                }}
               >
                 <Download className="w-4 h-4" />
                 <span>PASANG APK SEKARANG (OTOMATIS)</span>
@@ -500,26 +620,26 @@ function PWAInstallButton({ compact = false }) {
             )}
 
             {isIOS ? (
-              <div className="space-y-2 text-xs text-sky-100 leading-relaxed">
-                <p className="font-bold text-cyan-300 flex items-center gap-1.5">
+              <div className="space-y-2 text-xs leading-relaxed opacity-90">
+                <p className="font-bold flex items-center gap-1.5" style={{ color: 'var(--color-accent)' }}>
                   <Smartphone className="w-4 h-4" /> Panduan iPhone / iPad (Safari):
                 </p>
-                <ol className="list-decimal list-inside space-y-1.5 text-slate-300 text-[11px]">
+                <ol className="list-decimal list-inside space-y-1.5 text-[11px]">
                   <li>Ketuk ikon <strong>Bagikan (Share)</strong> di bilah bawah Safari.</li>
-                  <li>Gulir ke bawah lalu pilih <strong>&quot;Tambahkan ke Layar Utama&quot; (Add to Home Screen)</strong>.</li>
-                  <li>Ketuk <strong>Tambah (Add)</strong> di pojok kanan atas. Ikon VIDCOMM akan terpasang di layar iPhone.</li>
+                  <li>Pilih <strong>&quot;Tambahkan ke Layar Utama&quot;</strong>.</li>
+                  <li>Ketuk <strong>Tambah</strong> di pojok kanan atas. Ikon ZoomAU akan muncul di layar iPhone.</li>
                 </ol>
               </div>
             ) : (
-              <div className="space-y-2 text-xs text-sky-100 leading-relaxed">
-                <p className="font-bold text-cyan-300 flex items-center gap-1.5">
-                  <Smartphone className="w-4 h-4" /> Panduan Android (Chrome / Edge / Vercel):
+              <div className="space-y-2 text-xs leading-relaxed opacity-90">
+                <p className="font-bold flex items-center gap-1.5" style={{ color: 'var(--color-accent)' }}>
+                  <Smartphone className="w-4 h-4" /> Panduan Android (Chrome / Edge):
                 </p>
-                <ol className="list-decimal list-inside space-y-1.5 text-slate-300 text-[11px]">
-                  <li>Buka link aplikasi di tab utama <strong>Google Chrome</strong> (bukan di dalam browser WhatsApp).</li>
-                  <li>Ketuk tombol menu <strong>Titik Tiga (⋮)</strong> di pojok kanan atas Chrome.</li>
+                <ol className="list-decimal list-inside space-y-1.5 text-[11px]">
+                  <li>Buka link aplikasi di tab utama <strong>Google Chrome</strong>.</li>
+                  <li>Ketuk tombol menu <strong>Titik Tiga (⋮)</strong> di pojok kanan atas.</li>
                   <li>Pilih <strong>&quot;Instal aplikasi&quot;</strong> atau <strong>&quot;Tambahkan ke Layar Utama&quot;</strong>.</li>
-                  <li>Konfirmasi <strong>&quot;Instal&quot;</strong>. Android akan mengunduh WebAPK dan ikon <strong>VIDCOMM</strong> akan langsung muncul di daftar aplikasi HP Anda!</li>
+                  <li>Konfirmasi <strong>Instal</strong>. WebAPK ZoomAU akan otomatis terpasang dengan ikon resmi!</li>
                 </ol>
               </div>
             )}
@@ -527,128 +647,11 @@ function PWAInstallButton({ compact = false }) {
             <button
               type="button"
               onClick={() => setShowGuideModal(false)}
-              className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200 font-bold text-xs tracking-wider uppercase border border-sky-300/30 cursor-pointer"
-            >
-              TUTUP
-            </button>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-function PWAInstallBanner() {
-  const { isInstallable, isInstalled, isIOS, triggerInstall } = usePWAInstall();
-  const [showGuide, setShowGuide] = useState(false);
-
-  if (isInstalled) return null;
-
-  return (
-    <>
-      <div className="mt-3.5 p-3 rounded-xl bg-gradient-to-r from-blue-950 via-slate-900 to-blue-950 border border-cyan-400/40 shadow-[0_0_20px_rgba(56,189,248,0.15)] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src="/pwa-192x192.png"
-            alt="VIDCOMM Icon"
-            className="w-9 h-9 rounded-xl shadow border border-sky-400/50 shrink-0"
-          />
-          <div className="min-w-0">
-            <h4 className="text-xs font-bold text-sky-200 uppercase truncate">
-              PASANG APLIKASI VIDCOMM
-            </h4>
-            <p className="text-[10px] text-cyan-300/80 truncate">
-              Akses cepat layar penuh tanpa browser
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={async () => {
-            if (isInstallable) {
-              const ok = await triggerInstall();
-              if (!ok) setShowGuide(true);
-            } else {
-              setShowGuide(true);
-            }
-          }}
-          className="px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold uppercase tracking-wider shrink-0 transition-colors cursor-pointer shadow-[0_0_10px_rgba(56,189,248,0.3)]"
-        >
-          PASANG APK
-        </button>
-      </div>
-
-      {showGuide && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-slate-900 border border-sky-300/50 rounded-2xl p-5 shadow-[0_0_40px_rgba(56,189,248,0.25)] text-left space-y-3.5">
-            <div className="flex items-center justify-between border-b border-sky-300/25 pb-2.5">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/pwa-192x192.png"
-                  alt="VIDCOMM Icon"
-                  className="w-10 h-10 rounded-xl shadow-md border border-sky-400/50 shrink-0"
-                />
-                <div>
-                  <h3 className="text-xs sm:text-sm font-bold text-sky-300 uppercase leading-snug">
-                    PASANG VIDCOMM KE LAYAR HP
-                  </h3>
-                  <p className="text-[10px] text-cyan-300 font-semibold tracking-wider">
-                    APK STANDALONE FULLSCREEN
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowGuide(false)}
-                className="p-1 rounded-lg bg-blue-950 border border-sky-300/30 text-sky-300 hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {isInstallable && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await triggerInstall();
-                  setShowGuide(false);
-                }}
-                className="w-full py-2.5 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(56,189,248,0.4)] cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>PASANG APK SEKARANG (OTOMATIS)</span>
-              </button>
-            )}
-
-            {isIOS ? (
-              <div className="space-y-2 text-xs text-sky-100 leading-relaxed">
-                <p className="font-bold text-cyan-300 flex items-center gap-1.5">
-                  <Smartphone className="w-4 h-4" /> Panduan iPhone / iPad (Safari):
-                </p>
-                <ol className="list-decimal list-inside space-y-1.5 text-slate-300 text-[11px]">
-                  <li>Ketuk ikon <strong>Bagikan (Share)</strong> di bilah bawah Safari.</li>
-                  <li>Pilih <strong>&quot;Tambahkan ke Layar Utama&quot; (Add to Home Screen)</strong>.</li>
-                  <li>Ketuk <strong>Tambah (Add)</strong> di pojok kanan atas.</li>
-                </ol>
-              </div>
-            ) : (
-              <div className="space-y-2 text-xs text-sky-100 leading-relaxed">
-                <p className="font-bold text-cyan-300 flex items-center gap-1.5">
-                  <Smartphone className="w-4 h-4" /> Panduan Android (Chrome / Edge / Vercel):
-                </p>
-                <ol className="list-decimal list-inside space-y-1.5 text-slate-300 text-[11px]">
-                  <li>Buka link aplikasi di tab utama <strong>Google Chrome</strong> (bukan di dalam browser WhatsApp).</li>
-                  <li>Ketuk tombol menu <strong>Titik Tiga (⋮)</strong> di pojok kanan atas Chrome.</li>
-                  <li>Pilih <strong>&quot;Instal aplikasi&quot;</strong> atau <strong>&quot;Tambahkan ke Layar Utama&quot;</strong>.</li>
-                  <li>Konfirmasi <strong>&quot;Instal&quot;</strong>. Android akan mengunduh WebAPK dan ikon <strong>VIDCOMM</strong> akan langsung muncul di daftar aplikasi HP Anda!</li>
-                </ol>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowGuide(false)}
-              className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200 font-bold text-xs tracking-wider uppercase border border-sky-300/30 cursor-pointer"
+              className="w-full py-2 rounded-xl border font-bold text-xs tracking-wider uppercase cursor-pointer hover:opacity-80 transition"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border-subtle)',
+              }}
             >
               TUTUP
             </button>
@@ -660,12 +663,320 @@ function PWAInstallBanner() {
 }
 
 /**
- * Komponen Logo Resmi DISKOMLEKAU & TNI AU (Ukuran & Dimensi Seragam)
+ * Banner Pasang APK / PWA (Muncul di Lobby jika belum diinstal sebagai Standalone)
  */
+function PWAInstallBanner() {
+  const { isInstallable, isInstalled, isIOS, triggerInstall } = usePWAInstall();
+  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+
+  // Jangan tampilkan jika sudah diinstal sebagai PWA standalone atau user menutup sementara
+  if (isInstalled || dismissed) return null;
+
+  const handleInstallClick = async () => {
+    if (isInstallable) {
+      const accepted = await triggerInstall();
+      if (!accepted) {
+        setShowGuideModal(true);
+      }
+    } else {
+      setShowGuideModal(true);
+    }
+  };
+
+  return (
+    <>
+      <div
+        className="w-full rounded-2xl p-3.5 sm:p-4 border shadow-md flex items-center justify-between gap-3 text-left transition-all"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <img
+            src="/pwa-192x192.png"
+            alt="ZoomAU APK"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl shadow-xs border shrink-0 object-cover"
+            style={{ borderColor: 'var(--color-border)' }}
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs sm:text-sm font-extrabold tracking-wide uppercase">
+                PASANG ZOOMAU (APK)
+              </span>
+              <span
+                className="text-[9px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider"
+                style={{
+                  backgroundColor: 'var(--color-surface-subtle)',
+                  color: 'var(--color-accent)',
+                  border: '1px solid var(--color-border-subtle)',
+                }}
+              >
+                STANDALONE APK
+              </span>
+            </div>
+            <p className="text-[11px] opacity-75 truncate sm:whitespace-normal leading-tight mt-0.5">
+              Akses cepat tanpa browser bar, layar penuh 100dvh & stabil di HP.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleInstallClick}
+            className="px-3 py-2 sm:px-4 sm:py-2 rounded-xl font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 cursor-pointer shadow-sm hover:opacity-90 active:scale-95 transition"
+            style={{
+              backgroundColor: 'var(--color-accent)',
+              color: 'var(--color-accent-text)',
+            }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">PASANG SEKARANG</span>
+            <span className="sm:hidden">PASANG</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDismissed(true)}
+            className="p-1.5 rounded-lg border hover:opacity-75 cursor-pointer transition text-xs"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+            title="Sembunyikan sementara"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {showGuideModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="w-full max-w-sm rounded-2xl p-5 shadow-2xl border space-y-3.5 text-left"
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              borderColor: 'var(--color-border)',
+              color: 'var(--color-text)',
+            }}
+          >
+            <div
+              className="flex items-center justify-between border-b pb-2.5"
+              style={{ borderColor: 'var(--color-border-subtle)' }}
+            >
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/pwa-192x192.png"
+                  alt="ZoomAU Icon"
+                  className="w-10 h-10 rounded-xl shadow border shrink-0"
+                  style={{ borderColor: 'var(--color-border)' }}
+                />
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold uppercase leading-snug">
+                    PASANG ZOOMAU KE HP
+                  </h3>
+                  <p className="text-[10px] opacity-80 font-semibold tracking-wider">
+                    APK STANDALONE FULLSCREEN
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGuideModal(false)}
+                className="p-1 rounded-lg border hover:opacity-80 cursor-pointer"
+                style={{ borderColor: 'var(--color-border-subtle)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isInstallable && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await triggerInstall();
+                  setShowGuideModal(false);
+                }}
+                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer transition active:scale-98"
+                style={{
+                  backgroundColor: 'var(--color-accent)',
+                  color: 'var(--color-accent-text)',
+                }}
+              >
+                <Download className="w-4 h-4" />
+                <span>PASANG APK SEKARANG (OTOMATIS)</span>
+              </button>
+            )}
+
+            {isIOS ? (
+              <div className="space-y-2 text-xs leading-relaxed opacity-90">
+                <p className="font-bold flex items-center gap-1.5" style={{ color: 'var(--color-accent)' }}>
+                  <Smartphone className="w-4 h-4" /> Panduan iPhone / iPad (Safari):
+                </p>
+                <ol className="list-decimal list-inside space-y-1.5 text-[11px]">
+                  <li>Ketuk tombol <strong>Bagikan (Share)</strong> di bilah bawah Safari.</li>
+                  <li>Pilih <strong>&quot;Tambahkan ke Layar Utama&quot;</strong>.</li>
+                  <li>Ketuk <strong>Tambah</strong> di pojok kanan atas.</li>
+                </ol>
+              </div>
+            ) : (
+              <div className="space-y-2 text-xs leading-relaxed opacity-90">
+                <p className="font-bold flex items-center gap-1.5" style={{ color: 'var(--color-accent)' }}>
+                  <Smartphone className="w-4 h-4" /> Panduan Android (Chrome / Edge):
+                </p>
+                <ol className="list-decimal list-inside space-y-1.5 text-[11px]">
+                  <li>Buka link aplikasi di tab browser <strong>Google Chrome</strong>.</li>
+                  <li>Ketuk menu <strong>Titik Tiga (⋮)</strong> di pojok kanan atas.</li>
+                  <li>Pilih <strong>&quot;Instal aplikasi&quot;</strong> atau <strong>&quot;Tambahkan ke Layar Utama&quot;</strong>.</li>
+                  <li>Konfirmasi <strong>Instal</strong>. Aplikasi akan terpasang di HP dengan ikon resmi ZoomAU.</li>
+                </ol>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(false)}
+              className="w-full py-2 rounded-xl border font-bold text-xs tracking-wider uppercase cursor-pointer hover:opacity-80 transition"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border-subtle)',
+              }}
+            >
+              TUTUP
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Komponen Modal Pemilih 4 Tema Instan
+ */
+function ThemeSelectorModal({ isOpen, onClose, currentTheme, onSelectTheme }) {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div
+        className="w-full max-w-md rounded-2xl p-5 shadow-2xl border flex flex-col gap-4 text-left"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      >
+        <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: 'var(--color-border-subtle)' }}>
+          <div className="flex items-center gap-2">
+            <Palette className="w-5 h-5" style={{ color: 'var(--color-accent)' }} />
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wider">PILIH TEMA TAMPILAN</h3>
+              <p className="text-[11px] opacity-75">4 Tema Instan ZoomAU · Simpan Otomatis</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg border hover:opacity-80 transition cursor-pointer"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {THEMES.map((t) => {
+            const isSelected = currentTheme === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  onSelectTheme(t.id);
+                  onClose();
+                }}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer relative flex flex-col justify-between ${
+                  isSelected ? 'ring-2 shadow-lg scale-[1.02]' : 'hover:opacity-90'
+                }`}
+                style={{
+                  backgroundColor: t.cardPreview,
+                  borderColor: isSelected ? t.accentColor : 'var(--color-border-subtle)',
+                  color: t.textColor,
+                  boxShadow: isSelected ? `0 0 16px ${t.accentColor}35` : undefined,
+                }}
+              >
+                <div className="flex items-center justify-between w-full mb-1.5">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0 shadow-sm"
+                      style={{ backgroundColor: t.accentColor }}
+                    />
+                    <span className="text-xs font-bold">{t.name}</span>
+                  </div>
+                  {isSelected && (
+                    <span
+                      className="p-0.5 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: t.accentColor }}
+                    >
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] leading-relaxed opacity-75">{t.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-2 border-t flex justify-end" style={{ borderColor: 'var(--color-border-subtle)' }}>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition cursor-pointer active:scale-95"
+            style={{
+              backgroundColor: 'var(--color-accent)',
+              color: 'var(--color-accent-text)',
+            }}
+          >
+            SELESAI
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Komponen Logo ZoomAU dengan Ikon Petir Merah Resmi
+ */
+function ZoomAuLightningLogo({ className = 'w-9 h-9' }) {
+  return (
+    <div
+      className={`relative flex items-center justify-center rounded-xl overflow-hidden border shadow-sm shrink-0 ${className}`}
+      style={{
+        backgroundColor: 'var(--color-surface)',
+        borderColor: 'var(--color-border)',
+      }}
+      title="ZoomAU TACTICAL VIDCOMM DISKOMLEKAU"
+    >
+      <img
+        src="/pwa-192x192.png"
+        alt="Logo ZoomAU"
+        className="w-full h-full object-cover"
+      />
+    </div>
+  );
+}
+
 function TacticalRadarLogo({ className = 'w-9 h-9' }) {
   return (
     <div
-      className={`relative flex items-center justify-center rounded-lg border border-sky-300/40 bg-blue-950/80 overflow-hidden shadow-[0_0_15px_rgba(56,189,248,0.15)] shrink-0 ${className}`}
+      className={`relative flex items-center justify-center rounded-xl overflow-hidden border shadow-sm shrink-0 ${className}`}
+      style={{
+        backgroundColor: 'var(--color-surface)',
+        borderColor: 'var(--color-border)',
+      }}
     >
       <img
         src={LOGO_DISKOMLEKAU_SRC}
@@ -680,12 +991,16 @@ function TacticalRadarLogo({ className = 'w-9 h-9' }) {
 function TniAuLogo({ className = 'w-9 h-9' }) {
   return (
     <div
-      className={`relative flex items-center justify-center rounded-lg border border-amber-400/60 bg-slate-950 overflow-hidden shadow-[0_0_15px_rgba(251,191,36,0.2)] shrink-0 ${className}`}
+      className={`relative flex items-center justify-center rounded-xl overflow-hidden border shadow-sm shrink-0 ${className}`}
+      style={{
+        backgroundColor: 'var(--color-surface)',
+        borderColor: 'var(--color-border)',
+      }}
       title="TNI Angkatan Udara — Swa Bhuwana Paksa"
     >
       <img
         src={LOGO_TNI_AU_SRC}
-        alt="Logo TNI AU Swa Bhuwana Paksa"
+        alt="Logo TNI AU"
         referrerPolicy="no-referrer"
         className="w-full h-full object-cover"
       />
@@ -695,13 +1010,18 @@ function TniAuLogo({ className = 'w-9 h-9' }) {
 
 /**
  * ============================================================================
- * DOKTRIN 3: KOMPONEN WRAPPER <CustomParticipantTile />
- * Merender video peserta beserta Overlay HUD Taktis:
- * `absolute bottom-1 left-1 right-1 z-50 bg-black/50 backdrop-blur-sm text-white text-[9px] md:text-[11px] p-1 font-mono rounded`
- * Format isi overlay: "CALLSIGN | LAT,LNG | NAMA LOKASI"
+ * KOMPONEN WRAPPER PARTICIPANT TILE (ZOOM STYLE + OVERLAY HUD TAKTIS)
  * ============================================================================
  */
-function CustomParticipantTile({ trackRef, participant, localGps, localCallsign }) {
+function CustomParticipantTile({
+  trackRef,
+  participant,
+  localGps,
+  localCallsign,
+  isMainStage = false,
+  isPinned = false,
+  onTogglePin,
+}) {
   const targetParticipant = trackRef?.participant || participant;
   const participantInfo = useParticipantInfo({ participant: targetParticipant });
 
@@ -721,16 +1041,16 @@ function CustomParticipantTile({ trackRef, participant, localGps, localCallsign 
   const callsignText = String(rawCallsign).split('\n')[0].trim().toUpperCase();
 
   // 2. LAT,LNG
-  let latLngText = 'GPS-STANDBY';
+  let latLngText = 'GPS-OK';
   if (
     isLocal &&
     localGps?.available &&
     typeof localGps.lat === 'number' &&
     typeof localGps.lng === 'number'
   ) {
-    latLngText = `${localGps.lat.toFixed(5)},${localGps.lng.toFixed(5)}`;
+    latLngText = `${localGps.lat.toFixed(4)},${localGps.lng.toFixed(4)}`;
   } else if (meta && typeof meta.lat === 'number' && typeof meta.lng === 'number') {
-    latLngText = `${Number(meta.lat).toFixed(5)},${Number(meta.lng).toFixed(5)}`;
+    latLngText = `${Number(meta.lat).toFixed(4)},${Number(meta.lng).toFixed(4)}`;
   } else if (meta?.latLng) {
     latLngText = String(meta.latLng).replace(/\s+/g, '');
   }
@@ -739,47 +1059,82 @@ function CustomParticipantTile({ trackRef, participant, localGps, localCallsign 
   const locationText = isLocal
     ? localGps?.location ||
       meta?.location ||
-      (localGps?.available ? 'MENDETEKSI LOKASI...' : localGps?.status || 'LOKASI-OFF')
-    : meta?.location || meta?.region || 'LOKASI-TIDAK-TERSEDIA';
+      (localGps?.available ? 'GPS AKTIF' : localGps?.status || 'LOKASI-OFF')
+    : meta?.location || meta?.region || 'TERKONEKSI';
 
   const overlayString = `${callsignText}${
     isScreenShare ? ' [PRESENTASI]' : ''
-  } | ${latLngText} | ${locationText}`;
+  } · ${latLngText} · ${locationText}`;
 
   return (
-    <div className="tactical-tile-container relative w-full h-full min-h-[120px] overflow-hidden rounded-[10px]">
+    <div
+      className={`relative w-full h-full overflow-hidden rounded-xl border transition-all ${
+        targetParticipant?.isSpeaking ? 'ring-2' : ''
+      }`}
+      style={{
+        backgroundColor: 'var(--color-tile-bg)',
+        borderColor: targetParticipant?.isSpeaking
+          ? 'var(--color-speaking)'
+          : isPinned
+          ? 'var(--color-accent)'
+          : 'var(--color-tile-border)',
+        boxShadow: targetParticipant?.isSpeaking
+          ? `0 0 16px var(--color-speaking)`
+          : undefined,
+      }}
+    >
       {trackRef && (
-        <ParticipantTile
-          trackRef={trackRef}
-          className="!h-full !w-full"
-        />
+        <ParticipantTile trackRef={trackRef} className="!h-full !w-full" />
       )}
 
-      {/* Badge Indikator Prioritas di Pojok Kiri Atas Tile */}
-      <div className="pointer-events-none absolute top-1.5 left-1.5 z-40 flex items-center gap-1">
+      {/* Badge Atas Kiri: Screen Share / Speaking / Pin Indicator */}
+      <div className="pointer-events-none absolute top-2 left-2 z-40 flex flex-wrap items-center gap-1.5">
         {isScreenShare && (
-          <span className="px-1.5 py-0.5 rounded bg-cyan-400/90 text-slate-950 font-mono font-bold text-[8px] md:text-[10px] uppercase flex items-center gap-1 shadow">
+          <span className="px-2 py-0.5 rounded-md bg-cyan-500/90 text-slate-950 font-bold text-[9px] md:text-[10px] uppercase flex items-center gap-1 shadow">
             <MonitorUp className="w-3 h-3" />
-            <span>SHARE SCREEN</span>
+            <span>BERBAGI LAYAR</span>
           </span>
         )}
         {targetParticipant?.isSpeaking && !isScreenShare && (
-          <span className="px-1.5 py-0.5 rounded bg-sky-400/90 text-slate-950 font-mono font-bold text-[8px] md:text-[10px] uppercase flex items-center gap-1 shadow">
+          <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-white font-bold text-[9px] md:text-[10px] uppercase flex items-center gap-1 shadow animate-pulse">
             <Volume2 className="w-3 h-3" />
-            <span>ACTIVE SPEAKER</span>
+            <span>BICARA</span>
+          </span>
+        )}
+        {isPinned && isMainStage && (
+          <span
+            className="px-2 py-0.5 rounded-md text-white font-bold text-[9px] md:text-[10px] uppercase flex items-center gap-1 shadow"
+            style={{ backgroundColor: 'var(--color-accent)' }}
+          >
+            <Pin className="w-3 h-3 fill-current" />
+            <span>TERSEMAT</span>
           </span>
         )}
       </div>
 
-      {/* OVERLAY HUD TAKTIS SESUAI DOKTRIN 3 */}
-      <div className="absolute bottom-1 left-1 right-1 z-50 bg-black/50 backdrop-blur-sm text-white text-[9px] md:text-[11px] p-1 font-mono rounded pointer-events-none flex items-center justify-between gap-1.5">
-        <span className="truncate font-semibold tracking-tight">
+      {/* Tombol Pin / Spotlight di Pojok Kanan Atas */}
+      {onTogglePin && (
+        <button
+          type="button"
+          onClick={onTogglePin}
+          className="absolute top-2 right-2 z-40 p-1.5 rounded-lg bg-black/60 hover:bg-black/80 backdrop-blur-sm text-white/90 hover:text-white border border-white/20 transition cursor-pointer"
+          title={isPinned ? 'Lepas Sematan (Auto Pembicara)' : 'Sematkan ke Layar Utama'}
+        >
+          {isPinned ? <PinOff className="w-3.5 h-3.5 text-amber-300" /> : <Pin className="w-3.5 h-3.5" />}
+        </button>
+      )}
+
+      {/* OVERLAY HUD TAKTIS TRANSPARAN DI BAWAH TILE */}
+      <div className="absolute bottom-1.5 left-1.5 right-1.5 z-40 bg-black/65 backdrop-blur-sm text-white text-[9px] sm:text-[10px] md:text-[11px] px-2 py-1 rounded-lg pointer-events-none flex items-center justify-between gap-1.5">
+        <span className="truncate font-semibold tracking-wide">
           {overlayString}
         </span>
 
         {targetParticipant && (
           <ParticipantContextIfNeeded participant={targetParticipant}>
-            <ConnectionQualityIndicator className="!p-0 !bg-transparent shrink-0" />
+            <div className="flex items-center gap-1 shrink-0">
+              <ConnectionQualityIndicator className="!p-0 !bg-transparent" />
+            </div>
           </ParticipantContextIfNeeded>
         )}
       </div>
@@ -788,172 +1143,199 @@ function CustomParticipantTile({ trackRef, participant, localGps, localCallsign 
 }
 
 /**
+ * Thumbnail Peserta di Ribbon Strip Atas (Speaker View)
+ */
+function ThumbnailStripItem({
+  trackRef,
+  participant,
+  isSelected,
+  onSelect,
+}) {
+  const meta = parseParticipantMetadata(participant);
+  const callsign = meta?.callsign || participant?.name || participant?.identity || 'PERSONEL';
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`w-28 sm:w-36 h-full shrink-0 relative rounded-xl overflow-hidden border-2 text-left transition-all cursor-pointer shadow-sm ${
+        isSelected ? 'scale-[0.98]' : 'hover:opacity-90'
+      }`}
+      style={{
+        backgroundColor: 'var(--color-tile-bg)',
+        borderColor: isSelected
+          ? 'var(--color-accent)'
+          : participant?.isSpeaking
+          ? 'var(--color-speaking)'
+          : 'var(--color-tile-border)',
+        boxShadow: isSelected ? '0 0 10px var(--color-accent)' : undefined,
+      }}
+      title={`Sematkan ${callsign} ke Layar Utama`}
+    >
+      {trackRef && (
+        <ParticipantTile trackRef={trackRef} className="!h-full !w-full pointer-events-none" />
+      )}
+      <div className="absolute bottom-1 left-1 right-1 bg-black/70 backdrop-blur-xs text-white text-[8px] sm:text-[9px] font-bold px-1 py-0.5 rounded truncate">
+        {callsign}
+      </div>
+      {participant?.isSpeaking && (
+        <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+      )}
+    </button>
+  );
+}
+
+/**
  * ============================================================================
- * HEADER HUD ATAS SAAT IN_CALL
+ * HEADER HUD ATAS SAAT DI DALAM RAPAT (IN_CALL)
  * ============================================================================
  */
-function LiveKitHeaderHUD({
+function InCallHeaderBar({
   roomName,
   participantName,
-  lowBandwidthMode,
-  localGps,
   onOpenQrModal,
   recordingState,
   voiceState,
+  viewMode,
+  onToggleViewMode,
+  onOpenThemeModal,
+  onOpenParticipantsModal,
 }) {
   const connectionState = useConnectionState();
   const participants = useParticipants();
   const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
 
-  const stateBadgeConfig = {
-    [ConnectionState.Connected]: {
-      label: 'CONNECTED',
-      badgeClass: 'border-sky-300/50 bg-blue-950/90 text-sky-200',
-      dotClass: 'bg-sky-400',
-      icon: Wifi,
-    },
-    [ConnectionState.Connecting]: {
-      label: 'CONNECTING...',
-      badgeClass: 'border-blue-400/50 bg-blue-950/80 text-blue-200',
-      dotClass: 'bg-blue-400',
-      icon: RefreshCw,
-    },
-    [ConnectionState.Reconnecting]: {
-      label: 'RECONNECTING',
-      badgeClass: 'border-amber-400/60 bg-amber-950/80 text-amber-200',
-      dotClass: 'bg-amber-400',
-      icon: AlertTriangle,
-    },
-    [ConnectionState.Disconnected]: {
-      label: 'DISCONNECTED',
-      badgeClass: 'border-red-400/60 bg-red-950/80 text-red-200',
-      dotClass: 'bg-red-400',
-      icon: WifiOff,
-    },
-  }[connectionState] || {
-    label: String(connectionState).toUpperCase(),
-    badgeClass: 'border-sky-300/40 bg-slate-900 text-sky-300',
-    dotClass: 'bg-sky-300',
-    icon: Wifi,
-  };
-
-  const StatusIcon = stateBadgeConfig.icon;
+  const stateLabel = {
+    [ConnectionState.Connected]: 'TERHUBUNG',
+    [ConnectionState.Connecting]: 'MENGHUBUNGKAN...',
+    [ConnectionState.Reconnecting]: 'MENGHUBUNGKAN ULANG',
+    [ConnectionState.Disconnected]: 'TERPUTUS',
+  }[connectionState] || 'STATUS';
 
   return (
-    <header className="shrink-0 bg-slate-900/95 border-b border-sky-300/30 px-3 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-2 z-30">
+    <header
+      className="shrink-0 border-b px-3 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-2 z-30 shadow-xs"
+      style={{
+        backgroundColor: 'var(--color-bar-bg)',
+        borderColor: 'var(--color-bar-border)',
+        color: 'var(--color-text)',
+      }}
+    >
+      {/* Brand & Room Info */}
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-        <TacticalRadarLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
+        <ZoomAuLightningLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-xs sm:text-sm md:text-base font-bold tracking-wider text-sky-300 truncate">
-              TACTICAL VIDCOMM DISKOMLEKAU
+            <h1 className="text-xs sm:text-sm font-bold tracking-wide truncate">
+              ZoomAU · {roomName}
             </h1>
-            <TniAuLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
+            <TniAuLogo className="w-6 h-6 sm:w-7 sm:h-7 shrink-0 hidden sm:flex" />
 
-            {isScreenShareEnabled && (
-              <span className="px-2 py-0.5 rounded bg-cyan-400/20 border border-cyan-300/60 text-[10px] font-bold text-cyan-300 tracking-wider uppercase shrink-0">
-                PRESENTING
-              </span>
-            )}
-            {lowBandwidthMode && (
-              <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-400/60 text-[10px] font-bold text-amber-300 tracking-wider uppercase shrink-0">
-                VOICE-ONLY
-              </span>
-            )}
-
-            {/* BADGE STATUS PEREKAMAN AUDIO RAPAT (HEMAT UKURAN FILE) */}
+            {/* Badge Rekam Audio Rapat */}
             {recordingState?.isRecording && (
-              <span
-                className="px-2 py-0.5 rounded bg-red-950/90 border border-red-500/80 text-[10px] font-mono font-bold text-red-200 tracking-wider uppercase shrink-0 animate-pulse flex items-center gap-1.5"
-                title="Perekaman Audio Rapat Sedang Berjalan (Kompresi Ringan 28 kbps, Audio Only)"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-red-500 shadow-[0_0_6px_#ef4444]" />
-                <span>REC AUDIO {recordingState.durationText} ({recordingState.estimatedSizeText})</span>
+              <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] sm:text-[10px] font-bold uppercase shrink-0 animate-pulse flex items-center gap-1 shadow">
+                <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                <span>REC {recordingState.durationText}</span>
               </span>
             )}
 
-            {/* BADGE STATUS TRANSKRIPSI SUARA (VOICE-TO-TEXT id-ID) */}
+            {/* Badge Voice to Text id-ID */}
             {voiceState?.isListening && (
-              <span
-                className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/70 text-[10px] font-mono font-bold text-cyan-200 tracking-wider uppercase shrink-0"
-                title="Transkripsi Suara Bahasa Indonesia (id-ID) Aktif"
-              >
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-400 text-[9px] font-bold uppercase shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
                 <span>VTT id-ID</span>
               </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-xs text-slate-300">
-            <span className="text-sky-300 font-semibold">ROOM: {roomName}</span>
-            <span className="text-blue-400">·</span>
-            <span className="text-cyan-300 font-semibold">CALLSIGN: {participantName}</span>
-            {localGps?.available && localGps.latLngText && (
-              <>
-                <span className="text-blue-400 hidden md:inline">·</span>
-                <span className="hidden md:inline-flex items-center gap-1 text-sky-200 font-mono text-[10px]">
-                  <MapPin className="w-3 h-3 text-cyan-300 shrink-0" />
-                  <span>{localGps.latLngText}</span>
-                  {localGps.location && (
-                    <span className="text-cyan-300">({localGps.location})</span>
-                  )}
-                </span>
-              </>
-            )}
+          <div className="flex items-center gap-2 text-[10px] sm:text-[11px] opacity-75">
+            <span className="truncate">{participantName} (Anda)</span>
+            <span>·</span>
+            <span className="flex items-center gap-1 text-emerald-500 font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              {stateLabel}
+            </span>
+            <span className="hidden md:inline">·</span>
+            <span className="hidden md:inline text-[10px] opacity-80" title="Enkripsi WebRTC DTLS-SRTP 256-bit">
+              🔒 SRTP 256-BIT
+            </span>
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 ml-auto shrink-0">
-        <PWAInstallButton compact={true} />
+      {/* Controls & Quick Actions */}
+      <div className="flex items-center gap-1.5 sm:gap-2 ml-auto shrink-0">
+        {/* Tombol Alih Tampilan (Speaker View ⇄ Gallery View) */}
+        <button
+          type="button"
+          onClick={onToggleViewMode}
+          className="px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-80 shadow-xs"
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+            color: 'var(--color-text)',
+          }}
+          title={viewMode === 'speaker' ? 'Ganti ke Tampilan Galeri (Grid)' : 'Ganti ke Tampilan Pembicara (Speaker)'}
+        >
+          {viewMode === 'speaker' ? (
+            <>
+              <Grid className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+              <span className="hidden sm:inline">Galeri</span>
+            </>
+          ) : (
+            <>
+              <Layout className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+              <span className="hidden sm:inline">Pembicara</span>
+            </>
+          )}
+        </button>
 
+        {/* Tombol Tema */}
+        <button
+          type="button"
+          onClick={onOpenThemeModal}
+          className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-80 shadow-xs"
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+            color: 'var(--color-text)',
+          }}
+          title="Ubah Tema Warna (Loreng, Tactical, Biru, Pink)"
+        >
+          <Palette className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+          <span className="hidden md:inline">Tema</span>
+        </button>
+
+        {/* Indikator Sinyal */}
         {localParticipant && (
           <ParticipantContextIfNeeded participant={localParticipant}>
             <div
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-950/80 border border-sky-300/30 text-xs"
-              title="Kualitas Sinyal WebRTC Real-time Anda"
+              className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px]"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border-subtle)',
+              }}
+              title="Kualitas Koneksi Anda"
             >
               <ConnectionQualityIndicator className="!p-0 !bg-transparent" />
-              <span className="hidden md:inline text-[11px] font-semibold text-sky-300 uppercase">
-                {localParticipant.connectionQuality === ConnectionQuality.Excellent
-                  ? 'EXCELLENT'
-                  : localParticipant.connectionQuality === ConnectionQuality.Good
-                  ? 'GOOD'
-                  : localParticipant.connectionQuality === ConnectionQuality.Poor
-                  ? 'POOR'
-                  : localParticipant.connectionQuality === ConnectionQuality.Lost
-                  ? 'LOST'
-                  : 'SIGNAL'}
-              </span>
             </div>
           </ParticipantContextIfNeeded>
         )}
 
-        <div
-          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-950/80 border border-sky-300/30 text-xs text-sky-200"
-          title="Jumlah Personel Terhubung"
-        >
-          <Users className="w-3.5 h-3.5 text-sky-300" />
-          <span className="font-bold">{participants.length}</span>
-          <span className="hidden lg:inline text-sky-300/80 text-[10px]">NODES</span>
-        </div>
-
-        <div
-          className={`px-2.5 py-1 rounded-lg border text-[10px] sm:text-xs font-bold tracking-wider uppercase flex items-center gap-1.5 ${stateBadgeConfig.badgeClass}`}
-        >
-          <span className={`w-2 h-2 rounded-full ${stateBadgeConfig.dotClass}`} />
-          <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">{stateBadgeConfig.label}</span>
-        </div>
-
+        {/* QR Code Deep Link */}
         <button
           type="button"
           onClick={onOpenQrModal}
-          className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-sky-400/15 hover:bg-sky-400/25 border border-sky-300/40 text-sky-200 flex items-center gap-1.5 text-xs font-bold transition-colors cursor-pointer"
-          title="Tampilkan QR Undangan Deep Link"
+          className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition cursor-pointer hover:opacity-80"
+          style={{
+            backgroundColor: 'var(--color-surface)',
+            borderColor: 'var(--color-border)',
+            color: 'var(--color-text)',
+          }}
+          title="Tampilkan QR Code Undangan Rapat"
         >
-          <QrCode className="w-4 h-4 text-sky-300" />
-          <span className="hidden md:inline">QR</span>
+          <QrCode className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline">QR</span>
         </button>
       </div>
     </header>
@@ -962,8 +1344,903 @@ function LiveKitHeaderHUD({
 
 /**
  * ============================================================================
- * DOKTRIN 4: MODAL FALLBACK UBAH NAMA DI TENGAH RAPAT
- * Digunakan jika `window.prompt` diblokir oleh kebijakan sandbox iframe browser
+ * 1 FLOATING BOTTOM BAR BERGAYA ZOOM (9 KONTROL UTAMA + TOUCH TARGET >= 44PX)
+ * Tombol kontrol utama memakai ikon besar + label singkat 1 kata:
+ * (Mic, Kamera, Flip, Rekam, VTT, Chat, Peserta, Tema, Keluar)
+ * ============================================================================
+ */
+function FloatingZoomControlBar({
+  isMicOn,
+  onToggleMic,
+  isCamOn,
+  onToggleCam,
+  isScreenShareOn,
+  onToggleScreenShare,
+  isMobileDevice,
+  onSwitchCamera,
+  isSwitchingCamera,
+  audioRecorder,
+  voiceToText,
+  onToggleVtt,
+  isChatOpen,
+  onToggleChat,
+  unreadChatCount,
+  participantsCount,
+  onOpenParticipants,
+  onOpenThemeModal,
+  onLeaveCall,
+}) {
+  return (
+    <div
+      className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-4xl w-[calc(100%-16px)] sm:w-auto px-2 sm:px-4 py-2 rounded-2xl shadow-2xl border flex items-center justify-between sm:justify-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar"
+      style={{
+        backgroundColor: 'var(--color-bar-bg)',
+        borderColor: 'var(--color-bar-border)',
+        backdropFilter: 'blur(16px)',
+        WebkitBackdropFilter: 'blur(16px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)',
+      }}
+    >
+      {/* 1. MIC */}
+      <button
+        type="button"
+        onClick={onToggleMic}
+        className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          !isMicOn
+            ? 'bg-red-600/90 hover:bg-red-600 text-white shadow-sm'
+            : 'hover:opacity-85'
+        }`}
+        style={isMicOn ? { color: 'var(--color-text)' } : undefined}
+        title={isMicOn ? 'Matikan Mikrofon (Mute)' : 'Nyalakan Mikrofon (Unmute)'}
+      >
+        {isMicOn ? (
+          <Mic className="w-5 h-5 text-emerald-400 shrink-0" />
+        ) : (
+          <MicOff className="w-5 h-5 text-white shrink-0" />
+        )}
+        <span className="text-[10px] font-bold tracking-tight">Mic</span>
+      </button>
+
+      {/* 2. KAMERA */}
+      <button
+        type="button"
+        onClick={onToggleCam}
+        className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          !isCamOn
+            ? 'bg-red-600/90 hover:bg-red-600 text-white shadow-sm'
+            : 'hover:opacity-85'
+        }`}
+        style={isCamOn ? { color: 'var(--color-text)' } : undefined}
+        title={isCamOn ? 'Matikan Kamera Video' : 'Nyalakan Kamera Video'}
+      >
+        {isCamOn ? (
+          <Video className="w-5 h-5 text-emerald-400 shrink-0" />
+        ) : (
+          <VideoOff className="w-5 h-5 text-white shrink-0" />
+        )}
+        <span className="text-[10px] font-bold tracking-tight">Kamera</span>
+      </button>
+
+      {/* OPSIONAL: BERBAGI LAYAR (HANYA DESKTOP) */}
+      {!isMobileDevice && onToggleScreenShare && (
+        <button
+          type="button"
+          onClick={onToggleScreenShare}
+          className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+            isScreenShareOn
+              ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-400/60 shadow-sm'
+              : 'hover:opacity-85'
+          }`}
+          style={!isScreenShareOn ? { color: 'var(--color-text)' } : undefined}
+          title={isScreenShareOn ? 'Hentikan Berbagi Layar' : 'Bagikan Layar Desktop'}
+        >
+          <MonitorUp className="w-5 h-5 shrink-0" />
+          <span className="text-[10px] font-bold tracking-tight">Layar</span>
+        </button>
+      )}
+
+      {/* 3. FLIP (PINDAH KAMERA DEPAN/BELAKANG) */}
+      <button
+        type="button"
+        onClick={onSwitchCamera}
+        disabled={isSwitchingCamera}
+        className="min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85 disabled:opacity-50"
+        style={{ color: 'var(--color-text)' }}
+        title="Ganti Kamera Depan / Belakang"
+      >
+        <SwitchCamera className={`w-5 h-5 shrink-0 ${isSwitchingCamera ? 'animate-spin' : ''}`} />
+        <span className="text-[10px] font-bold tracking-tight">Flip</span>
+      </button>
+
+      {/* 4. REKAM (AUDIO RAPAT OPUS RINGAN 28 KBPS) */}
+      <button
+        type="button"
+        onClick={
+          audioRecorder.isRecording
+            ? audioRecorder.stopRecording
+            : audioRecorder.startRecording
+        }
+        className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          audioRecorder.isRecording
+            ? 'bg-red-600 hover:bg-red-500 text-white animate-pulse shadow-md'
+            : 'hover:opacity-85'
+        }`}
+        style={!audioRecorder.isRecording ? { color: 'var(--color-text)' } : undefined}
+        title={
+          audioRecorder.isRecording
+            ? 'Hentikan Rekam Audio & Simpan Berkas'
+            : 'Mulai Rekam Audio Rapat (Bitrate Rendah 28 kbps Opus)'
+        }
+      >
+        {audioRecorder.isRecording ? (
+          <Square className="w-4 h-4 fill-current shrink-0" />
+        ) : (
+          <Disc className="w-5 h-5 shrink-0" />
+        )}
+        <span className="text-[10px] font-bold tracking-tight">
+          {audioRecorder.isRecording ? audioRecorder.durationText : 'Rekam'}
+        </span>
+      </button>
+
+      {/* 5. VTT (VOICE-TO-TEXT BAHASA INDONESIA) */}
+      <button
+        type="button"
+        onClick={onToggleVtt}
+        className={`relative min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          voiceToText.isListening
+            ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-400/50 shadow-sm'
+            : 'hover:opacity-85'
+        }`}
+        style={!voiceToText.isListening ? { color: 'var(--color-text)' } : undefined}
+        title="Buka Transkrip Suara (Voice-to-Text id-ID)"
+      >
+        <FileText className="w-5 h-5 shrink-0" />
+        <span className="text-[10px] font-bold tracking-tight">VTT</span>
+        {voiceToText.isListening && (
+          <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+        )}
+      </button>
+
+      {/* 6. CHAT */}
+      <button
+        type="button"
+        onClick={onToggleChat}
+        className={`relative min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          isChatOpen
+            ? 'border shadow-sm'
+            : 'hover:opacity-85'
+        }`}
+        style={{
+          color: 'var(--color-text)',
+          borderColor: isChatOpen ? 'var(--color-accent)' : 'transparent',
+          backgroundColor: isChatOpen ? 'var(--color-surface-hover)' : 'transparent',
+        }}
+        title="Buka Chat Obrolan Rapat"
+      >
+        <MessageSquare className="w-5 h-5 shrink-0" />
+        <span className="text-[10px] font-bold tracking-tight">Chat</span>
+        {unreadChatCount > 0 && !isChatOpen && (
+          <span
+            className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold text-white shadow"
+            style={{ backgroundColor: 'var(--color-accent)' }}
+          >
+            {unreadChatCount}
+          </span>
+        )}
+      </button>
+
+      {/* 7. PESERTA */}
+      <button
+        type="button"
+        onClick={onOpenParticipants}
+        className="min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85"
+        style={{ color: 'var(--color-text)' }}
+        title="Daftar Peserta & Status Telemetri GPS"
+      >
+        <div className="relative">
+          <Users className="w-5 h-5 shrink-0" />
+          <span
+            className="absolute -top-1 -right-2 px-1 rounded-full text-[9px] font-bold text-white"
+            style={{ backgroundColor: 'var(--color-accent)' }}
+          >
+            {participantsCount}
+          </span>
+        </div>
+        <span className="text-[10px] font-bold tracking-tight">Peserta</span>
+      </button>
+
+      {/* 8. TEMA */}
+      <button
+        type="button"
+        onClick={onOpenThemeModal}
+        className="min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 hover:opacity-85"
+        style={{ color: 'var(--color-text)' }}
+        title="Ganti Tema Warna (Loreng, Tactical, Biru, Pink)"
+      >
+        <Palette className="w-5 h-5 shrink-0" style={{ color: 'var(--color-accent)' }} />
+        <span className="text-[10px] font-bold tracking-tight">Tema</span>
+      </button>
+
+      {/* 9. KELUAR (TOMBOL MERAH KHAS ZOOM) */}
+      <button
+        type="button"
+        onClick={onLeaveCall}
+        className="min-w-[52px] min-h-[48px] sm:min-w-[62px] sm:min-h-[50px] px-2.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white flex flex-col items-center justify-center gap-0.5 shadow-md transition-all cursor-pointer active:scale-95"
+        title="Tinggalkan Rapat"
+      >
+        <PhoneOff className="w-5 h-5 shrink-0" />
+        <span className="text-[10px] font-bold tracking-tight">Keluar</span>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * ============================================================================
+ * WORKSPACE UTAMA DI DALAM <LiveKitRoom> (STATE: IN_CALL)
+ * ============================================================================
+ */
+function InCallWorkspace({
+  roomName,
+  participantName,
+  onUpdateParticipantName,
+  localGps,
+  onLeave,
+  onOpenQrModal,
+  onOpenThemeModal,
+}) {
+  const room = useRoomContext();
+  const participants = useParticipants();
+  const { localParticipant, isCameraEnabled, isMicrophoneEnabled, isScreenShareEnabled } =
+    useLocalParticipant();
+  const connectionState = useConnectionState();
+  const isMobileDevice = useIsMobileDevice();
+
+  // Mode Tampilan: 'speaker' (Default Zoom: 1 Besar di Tengah + Ribbon Thumbnail) atau 'gallery' (Grid Multi-Tile)
+  const [viewMode, setViewMode] = useState('speaker');
+  const [pinnedParticipantId, setPinnedParticipantId] = useState(null);
+
+  // Pagination Gallery View
+  const [galleryPage, setGalleryPage] = useState(0);
+
+  // State Modals & Overlays
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [showParticipantsModal, setShowParticipantsModal] = useState(false);
+  const [showRenameModal, setShowRenameModal] = useState(false);
+  const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
+
+  // Hook Rekam Audio Rapat Hemat Ukuran File (Opus 28 kbps)
+  const audioRecorder = useMeetingAudioRecorder({ roomName, room });
+
+  // Hook Transkripsi Suara ke Teks Bahasa Indonesia (id-ID)
+  const voiceToText = useVoiceToText({ localCallsign: participantName, roomName });
+
+  // State Switch Camera Depan/Belakang
+  const [activeCameraId, setActiveCameraId] = useState('');
+  const [cameraFacingMode, setCameraFacingMode] = useState('user');
+  const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
+
+  // Ambil seluruh track Camera & ScreenShare
+  const allTracks = useTracks(
+    [
+      { source: Track.Source.Camera, withPlaceholder: true },
+      { source: Track.Source.ScreenShare, withPlaceholder: false },
+    ],
+    { onlySubscribed: false }
+  );
+
+  // Refresh GPS saat masuk ruang rapat
+  useEffect(() => {
+    if (localGps?.refreshGps) {
+      localGps.refreshGps();
+    }
+  }, [localGps?.refreshGps]);
+
+  // Sinkronisasi Metadata Callsign & GPS ke seluruh klien
+  useEffect(() => {
+    if (!localParticipant || connectionState !== ConnectionState.Connected) return;
+
+    const payloadObj = {
+      callsign: participantName,
+      lat:
+        localGps?.available && typeof localGps.lat === 'number'
+          ? localGps.lat
+          : null,
+      lng:
+        localGps?.available && typeof localGps.lng === 'number'
+          ? localGps.lng
+          : null,
+      latLng: localGps?.latLngText || '',
+      location: localGps?.location || '',
+    };
+
+    const metadataString = JSON.stringify(payloadObj);
+
+    const publishMetadata = async () => {
+      try {
+        if (
+          typeof localParticipant.setMetadata === 'function' &&
+          localParticipant.metadata !== metadataString
+        ) {
+          await localParticipant.setMetadata(metadataString);
+        }
+
+        if (
+          typeof localParticipant.setName === 'function' &&
+          localParticipant.name !== participantName
+        ) {
+          await localParticipant.setName(participantName);
+        }
+      } catch (err) {
+        console.warn('Sinkronisasi metadata tertunda:', err);
+      }
+    };
+
+    publishMetadata();
+  }, [
+    localParticipant,
+    connectionState,
+    participantName,
+    localGps?.available,
+    localGps?.lat,
+    localGps?.lng,
+    localGps?.latLngText,
+    localGps?.location,
+  ]);
+
+  // Urutan Peserta dengan Prioritas: Screen Share -> Active Speaker -> Diam
+  const sortedParticipants = useMemo(() => {
+    return [...participants].sort((a, b) => {
+      const aScreen = Boolean(a.isScreenShareEnabled);
+      const bScreen = Boolean(b.isScreenShareEnabled);
+      if (aScreen !== bScreen) return aScreen ? -1 : 1;
+
+      const aSpeaking = Boolean(a.isSpeaking);
+      const bSpeaking = Boolean(b.isSpeaking);
+      if (aSpeaking !== bSpeaking) return aSpeaking ? -1 : 1;
+
+      const aLastSpoke = a.lastSpokeAt ? a.lastSpokeAt.getTime() : 0;
+      const bLastSpoke = b.lastSpokeAt ? b.lastSpokeAt.getTime() : 0;
+      if (aLastSpoke !== bLastSpoke) return bLastSpoke - aLastSpoke;
+
+      return String(a.identity).localeCompare(String(b.identity));
+    });
+  }, [participants]);
+
+  // Menentukan Peserta Utama di Main Stage (Speaker View)
+  const mainStageItem = useMemo(() => {
+    // 1. Cek apakah ada track screen share aktif
+    const screenTrack = allTracks.find((t) => t.source === Track.Source.ScreenShare);
+    if (screenTrack) {
+      return {
+        trackRef: screenTrack,
+        participant: screenTrack.participant,
+        isScreenShare: true,
+      };
+    }
+
+    // 2. Jika user menyematkan (pin) peserta tertentu
+    if (pinnedParticipantId) {
+      const pinned = sortedParticipants.find((p) => p.identity === pinnedParticipantId);
+      if (pinned) {
+        const camTrack = allTracks.find(
+          (t) => t.participant?.identity === pinned.identity && t.source === Track.Source.Camera
+        );
+        return {
+          trackRef: camTrack || { participant: pinned, source: Track.Source.Camera },
+          participant: pinned,
+          isPinned: true,
+        };
+      }
+    }
+
+    // 3. Active Speaker atau peserta paling atas di prioritas
+    const activePerson = sortedParticipants[0] || localParticipant;
+    if (activePerson) {
+      const camTrack = allTracks.find(
+        (t) => t.participant?.identity === activePerson.identity && t.source === Track.Source.Camera
+      );
+      return {
+        trackRef: camTrack || { participant: activePerson, source: Track.Source.Camera },
+        participant: activePerson,
+        isPinned: false,
+      };
+    }
+
+    return null;
+  }, [allTracks, pinnedParticipantId, sortedParticipants, localParticipant]);
+
+  // List Item untuk Gallery Grid
+  const galleryItems = useMemo(() => {
+    return sortedParticipants.map((p) => {
+      const camTrack = allTracks.find(
+        (t) => t.participant?.identity === p.identity && t.source === Track.Source.Camera
+      );
+      return {
+        key: p.identity,
+        participant: p,
+        trackRef: camTrack || { participant: p, source: Track.Source.Camera },
+      };
+    });
+  }, [sortedParticipants, allTracks]);
+
+  const totalGalleryPages = Math.max(1, Math.ceil(galleryItems.length / MAX_GALLERY_TILES_PER_PAGE));
+  const visibleGalleryItems = useMemo(() => {
+    const start = galleryPage * MAX_GALLERY_TILES_PER_PAGE;
+    return galleryItems.slice(start, start + MAX_GALLERY_TILES_PER_PAGE);
+  }, [galleryItems, galleryPage]);
+
+  // Ubah Nama di Tengah Rapat
+  const executeParticipantRename = useCallback(
+    async (rawNewName) => {
+      const cleanNewName = String(rawNewName || '').trim();
+      if (!cleanNewName) return;
+
+      onUpdateParticipantName(cleanNewName);
+      if (!localParticipant) return;
+
+      const updatedMeta = JSON.stringify({
+        callsign: cleanNewName,
+        lat:
+          localGps?.available && typeof localGps.lat === 'number'
+            ? localGps.lat
+            : null,
+        lng:
+          localGps?.available && typeof localGps.lng === 'number'
+            ? localGps.lng
+            : null,
+        latLng: localGps?.latLngText || '',
+        location: localGps?.location || '',
+        updatedAt: Date.now(),
+      });
+
+      try {
+        if (typeof localParticipant.updateName === 'function') {
+          await localParticipant.updateName(cleanNewName);
+        } else if (typeof localParticipant.setName === 'function') {
+          await localParticipant.setName(cleanNewName);
+        }
+
+        if (typeof localParticipant.setMetadata === 'function') {
+          await localParticipant.setMetadata(updatedMeta);
+        }
+      } catch (err) {
+        console.warn('Gagal update nama di server:', err);
+      }
+    },
+    [localParticipant, localGps, onUpdateParticipantName]
+  );
+
+  // Switch Camera Depan/Belakang
+  const handleSwitchCamera = useCallback(async () => {
+    if (!room || isSwitchingCamera) return;
+    setIsSwitchingCamera(true);
+
+    try {
+      if (!isCameraEnabled && localParticipant) {
+        await localParticipant.setCameraEnabled(true);
+      }
+
+      const nextFacing = cameraFacingMode === 'user' ? 'environment' : 'user';
+      const camPub = localParticipant?.getTrackPublication(Track.Source.Camera);
+
+      if (camPub?.track && typeof camPub.track.restartTrack === 'function') {
+        try {
+          await camPub.track.restartTrack({ facingMode: nextFacing });
+          setCameraFacingMode(nextFacing);
+          return;
+        } catch {
+          // Fallback enumerateDevices
+        }
+      }
+
+      const allDevices = await navigator.mediaDevices.enumerateDevices();
+      const videoInputs = allDevices.filter((d) => d.kind === 'videoinput');
+
+      if (videoInputs.length > 1) {
+        const currentSettingsId =
+          camPub?.track?.mediaStreamTrack?.getSettings?.()?.deviceId || activeCameraId;
+        const currentIndex = videoInputs.findIndex(
+          (d) => d.deviceId === currentSettingsId
+        );
+        const nextIndex = (currentIndex + 1) % videoInputs.length;
+        const targetDevice = videoInputs[nextIndex];
+
+        if (targetDevice?.deviceId) {
+          await room.switchActiveDevice('videoinput', targetDevice.deviceId);
+          setActiveCameraId(targetDevice.deviceId);
+          setCameraFacingMode(nextFacing);
+        }
+      }
+    } catch (err) {
+      console.error('Gagal menukar kamera:', err);
+    } finally {
+      setIsSwitchingCamera(false);
+    }
+  }, [
+    room,
+    localParticipant,
+    isCameraEnabled,
+    cameraFacingMode,
+    activeCameraId,
+    isSwitchingCamera,
+  ]);
+
+  const toggleMic = useCallback(async () => {
+    if (localParticipant) {
+      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+    }
+  }, [localParticipant, isMicrophoneEnabled]);
+
+  const toggleCam = useCallback(async () => {
+    if (localParticipant) {
+      await localParticipant.setCameraEnabled(!isCameraEnabled);
+    }
+  }, [localParticipant, isCameraEnabled]);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (localParticipant) {
+      await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+    }
+  }, [localParticipant, isScreenShareEnabled]);
+
+  return (
+    <div
+      className="flex flex-col h-full w-full overflow-hidden select-none relative"
+      style={{
+        backgroundColor: 'var(--color-bg)',
+        color: 'var(--color-text)',
+      }}
+    >
+      <RoomAudioRenderer />
+
+      {/* 1. HEADER ATAS (ZOOM HUD) */}
+      <InCallHeaderBar
+        roomName={roomName}
+        participantName={participantName}
+        onOpenQrModal={onOpenQrModal}
+        recordingState={audioRecorder}
+        voiceState={voiceToText}
+        viewMode={viewMode}
+        onToggleViewMode={() =>
+          setViewMode((prev) => (prev === 'speaker' ? 'gallery' : 'speaker'))
+        }
+        onOpenThemeModal={onOpenThemeModal}
+        onOpenParticipantsModal={() => setShowParticipantsModal(true)}
+      />
+
+      {/* 2. AREA TENGAH: TAMPILAN PEMBICARA / TAMPILAN GALERI */}
+      <div className="flex-1 min-h-0 w-full relative overflow-hidden flex flex-col p-2 pb-22">
+        {/* ============================================================ */}
+        {/* TAMPILAN PEMBICARA (SPEAKER VIEW - DEFAULT ZOOM ASLI) */}
+        {/* ============================================================ */}
+        {viewMode === 'speaker' && (
+          <div className="flex-1 min-h-0 w-full flex flex-col gap-2">
+            {/* Ribbon Thumbnail Strip Peserta (jika peserta > 1) */}
+            {sortedParticipants.length > 1 && (
+              <div className="h-18 sm:h-22 shrink-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 px-1">
+                {sortedParticipants.map((p) => {
+                  const camTrack = allTracks.find(
+                    (t) => t.participant?.identity === p.identity && t.source === Track.Source.Camera
+                  );
+                  const isMain = mainStageItem?.participant?.identity === p.identity;
+                  return (
+                    <ThumbnailStripItem
+                      key={p.identity}
+                      participant={p}
+                      trackRef={camTrack || { participant: p, source: Track.Source.Camera }}
+                      isSelected={isMain}
+                      onSelect={() => {
+                        if (pinnedParticipantId === p.identity) {
+                          setPinnedParticipantId(null); // Unpin
+                        } else {
+                          setPinnedParticipantId(p.identity); // Pin
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Video Utama Besar di Tengah */}
+            <div className="flex-1 min-h-0 w-full relative rounded-2xl overflow-hidden shadow-lg">
+              {mainStageItem ? (
+                <CustomParticipantTile
+                  trackRef={mainStageItem.trackRef}
+                  participant={mainStageItem.participant}
+                  localGps={localGps}
+                  localCallsign={participantName}
+                  isMainStage={true}
+                  isPinned={Boolean(pinnedParticipantId)}
+                  onTogglePin={() =>
+                    setPinnedParticipantId((prev) => (prev ? null : mainStageItem.participant?.identity))
+                  }
+                />
+              ) : (
+                <div
+                  className="w-full h-full flex flex-col items-center justify-center p-6 text-center rounded-2xl border"
+                  style={{
+                    backgroundColor: 'var(--color-surface)',
+                    borderColor: 'var(--color-border)',
+                  }}
+                >
+                  <Users className="w-12 h-12 opacity-30 mb-2" />
+                  <p className="text-sm font-bold">Menunggu Peserta Bergabung...</p>
+                  <p className="text-xs opacity-75 mt-1">Bagikan link atau ID rapat untuk mengundang rekan.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================ */}
+        {/* TAMPILAN GALERI (GALLERY VIEW - GRID ZOOM ASLI) */}
+        {/* ============================================================ */}
+        {viewMode === 'gallery' && (
+          <div className="flex-1 min-h-0 w-full flex flex-col gap-2 relative">
+            <div
+              className={`flex-1 min-h-0 w-full grid gap-2 ${
+                visibleGalleryItems.length === 1
+                  ? 'grid-cols-1 grid-rows-1'
+                  : visibleGalleryItems.length === 2
+                  ? 'grid-cols-1 sm:grid-cols-2 grid-rows-2 sm:grid-rows-1'
+                  : visibleGalleryItems.length <= 4
+                  ? 'grid-cols-2 grid-rows-2'
+                  : visibleGalleryItems.length <= 6
+                  ? 'grid-cols-2 sm:grid-cols-3 grid-rows-3 sm:grid-rows-2'
+                  : 'grid-cols-2 sm:grid-cols-4 grid-rows-3 sm:grid-rows-2'
+              }`}
+            >
+              {visibleGalleryItems.map((item) => (
+                <CustomParticipantTile
+                  key={item.key}
+                  trackRef={item.trackRef}
+                  participant={item.participant}
+                  localGps={localGps}
+                  localCallsign={participantName}
+                  isMainStage={false}
+                  onTogglePin={() => {
+                    setPinnedParticipantId(item.participant.identity);
+                    setViewMode('speaker');
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Pagination Controls untuk Gallery View (jika peserta > batas layar) */}
+            {galleryItems.length > MAX_GALLERY_TILES_PER_PAGE && (
+              <div className="shrink-0 flex items-center justify-between px-2 pt-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setGalleryPage((p) => Math.max(0, p - 1))}
+                  disabled={galleryPage === 0}
+                  className="px-3 py-1.5 rounded-lg border font-bold flex items-center gap-1 disabled:opacity-30 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--color-surface)',
+                    borderColor: 'var(--color-border)',
+                  }}
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>Sebelumnya</span>
+                </button>
+
+                <span className="font-bold text-[11px] opacity-80 uppercase tracking-wider">
+                  Halaman {galleryPage + 1} / {totalGalleryPages} ({galleryItems.length} Peserta)
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setGalleryPage((p) => Math.min(totalGalleryPages - 1, p + 1))}
+                  disabled={galleryPage >= totalGalleryPages - 1}
+                  className="px-3 py-1.5 rounded-lg border font-bold flex items-center gap-1 disabled:opacity-30 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--color-surface)',
+                    borderColor: 'var(--color-border)',
+                  }}
+                >
+                  <span>Berikutnya</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 3. FLOATING BOTTOM BAR BERGAYA ZOOM (9 KONTROL UTAMA) */}
+      <FloatingZoomControlBar
+        isMicOn={isMicrophoneEnabled}
+        onToggleMic={toggleMic}
+        isCamOn={isCameraEnabled}
+        onToggleCam={toggleCam}
+        isScreenShareOn={isScreenShareEnabled}
+        onToggleScreenShare={toggleScreenShare}
+        isMobileDevice={isMobileDevice}
+        onSwitchCamera={handleSwitchCamera}
+        isSwitchingCamera={isSwitchingCamera}
+        audioRecorder={audioRecorder}
+        voiceToText={voiceToText}
+        onToggleVtt={() => setIsTranscriptOpen((prev) => !prev)}
+        isChatOpen={isChatOpen}
+        onToggleChat={() => setIsChatOpen((prev) => !prev)}
+        unreadChatCount={unreadChatCount}
+        participantsCount={participants.length}
+        onOpenParticipants={() => setShowParticipantsModal(true)}
+        onOpenThemeModal={onOpenThemeModal}
+        onLeaveCall={onLeave}
+      />
+
+      {/* OVERLAY / DRAWER / MODAL */}
+      <RealTimeChatOverlay
+        isOpen={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
+        localCallsign={participantName}
+        onUnreadChange={setUnreadChatCount}
+      />
+
+      <RealTimeParticipantsModal
+        isOpen={showParticipantsModal}
+        onClose={() => setShowParticipantsModal(false)}
+        roomName={roomName}
+        localGps={localGps}
+        localCallsign={participantName}
+        onOpenRename={() => setShowRenameModal(true)}
+      />
+
+      <RenamePromptModal
+        isOpen={showRenameModal}
+        onClose={() => setShowRenameModal(false)}
+        currentName={participantName}
+        onConfirmRename={executeParticipantRename}
+      />
+
+      <AudioRecordingResultModal
+        isOpen={audioRecorder.showResultModal}
+        onClose={audioRecorder.dismissResultModal}
+        recordedData={audioRecorder.recordedData}
+      />
+
+      <AudioRecorderErrorModal
+        isOpen={Boolean(audioRecorder.recorderError)}
+        onClose={() => audioRecorder.setRecorderError(null)}
+        errorMessage={audioRecorder.recorderError}
+      />
+
+      <VoiceToTextDrawer
+        isOpen={isTranscriptOpen}
+        onClose={() => setIsTranscriptOpen(false)}
+        voiceState={voiceToText}
+        roomName={roomName}
+      />
+    </div>
+  );
+}
+
+/**
+ * ============================================================================
+ * MODAL DAFTAR PERSONEL AKTIF & STATUS TELEMETRI GPS
+ * ============================================================================
+ */
+function RealTimeParticipantsModal({
+  isOpen,
+  onClose,
+  roomName,
+  localGps,
+  localCallsign,
+  onOpenRename,
+}) {
+  const participants = useParticipants();
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div
+        className="w-full max-w-lg max-h-[82dvh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      >
+        <div
+          className="px-4 py-3 border-b flex items-center justify-between"
+          style={{ borderColor: 'var(--color-border-subtle)' }}
+        >
+          <div>
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wide">
+              DAFTAR PESERTA ({participants.length})
+            </h3>
+            <p className="text-[10px] opacity-75">
+              ROOM: {roomName} · ZOOMAU WEBRTC
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
+          {participants.map((p) => {
+            const meta = parseParticipantMetadata(p);
+            const latLngCoord = p.isLocal
+              ? localGps?.latLngText || meta?.latLng
+              : meta?.latLng ||
+                (typeof meta?.lat === 'number' && typeof meta?.lng === 'number'
+                  ? `${Number(meta.lat).toFixed(4)},${Number(meta.lng).toFixed(4)}`
+                  : '');
+            const regionText = p.isLocal
+              ? localGps?.location || meta?.location
+              : meta?.location || meta?.region;
+            const displayCallsign =
+              meta?.callsign || p.name || (p.isLocal ? localCallsign : '') || p.identity;
+
+            return (
+              <ParticipantContextIfNeeded key={p.identity} participant={p}>
+                <div
+                  className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border"
+                  style={{
+                    backgroundColor: 'var(--color-surface-subtle)',
+                    borderColor: 'var(--color-border-subtle)',
+                  }}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 text-white shadow-xs"
+                      style={{ backgroundColor: 'var(--color-accent)' }}
+                    >
+                      {displayCallsign.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold truncate">
+                          {displayCallsign} {p.isLocal ? '(Anda)' : ''}
+                        </p>
+                        {p.isLocal && onOpenRename && (
+                          <button
+                            type="button"
+                            onClick={onOpenRename}
+                            className="p-1 text-[10px] font-semibold underline opacity-75 hover:opacity-100 cursor-pointer"
+                            title="Ubah nama Anda"
+                          >
+                            Ubah
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[10px] opacity-75 truncate">
+                        {p.isScreenShareEnabled
+                          ? 'Berbagi Layar'
+                          : p.isSpeaking
+                          ? 'Sedang Bicara'
+                          : 'Tersambung'}
+                        {latLngCoord ? ` · ${latLngCoord}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <ConnectionQualityIndicator />
+                  </div>
+                </div>
+              </ParticipantContextIfNeeded>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ============================================================================
+ * MODAL UBAH NAMA DI TENGAH RAPAT
  * ============================================================================
  */
 function RenamePromptModal({ isOpen, onClose, currentName, onConfirmRename }) {
@@ -986,24 +2263,30 @@ function RenamePromptModal({ isOpen, onClose, currentName, onConfirmRename }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-slate-900 border border-sky-300/50 rounded-2xl p-5 shadow-[0_0_40px_rgba(56,189,248,0.25)] space-y-4">
-        <div className="flex items-center justify-between border-b border-sky-300/25 pb-2.5">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div
+        className="w-full max-w-sm rounded-2xl p-5 border shadow-2xl space-y-4"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      >
+        <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
           <div className="flex items-center gap-2">
-            <Edit3 className="w-4 h-4 text-cyan-300" />
+            <Edit3 className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
             <div>
-              <h3 className="text-xs sm:text-sm font-bold text-sky-300 tracking-wider uppercase">
-                UBAH SANDI / NAMA PERSONEL
+              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+                UBAH NAMA / CALLSIGN
               </h3>
-              <p className="text-[10px] text-cyan-300">
-                UPDATE REAL-TIME KE SELURUH KLIEN
-              </p>
+              <p className="text-[10px] opacity-75">Terapkan seketika ke seluruh peserta</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-blue-950 border border-sky-300/30 text-sky-300 hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
           >
             <X className="w-4 h-4" />
           </button>
@@ -1011,20 +2294,22 @@ function RenamePromptModal({ isOpen, onClose, currentName, onConfirmRename }) {
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
-            <label
-              htmlFor="rename-callsign-input"
-              className="block text-xs font-bold uppercase tracking-wider text-sky-300 mb-1"
-            >
-              MASUKKAN CALLSIGN / NAMA BARU
+            <label htmlFor="rename-input" className="block text-xs font-bold uppercase mb-1 opacity-80">
+              Nama Baru Anda
             </label>
             <input
-              id="rename-callsign-input"
+              id="rename-input"
               type="text"
               required
               autoFocus
               value={nameValue}
               onChange={(e) => setNameValue(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm font-bold tracking-wider bg-blue-950/85 border border-sky-300/50 rounded-lg text-sky-100 focus:outline-none focus:border-cyan-300"
+              className="w-full px-3.5 py-2.5 text-sm font-bold rounded-xl border focus:outline-none"
+              style={{
+                backgroundColor: 'var(--color-input-bg)',
+                borderColor: 'var(--color-input-border)',
+                color: 'var(--color-input-text)',
+              }}
             />
           </div>
 
@@ -1032,16 +2317,24 @@ function RenamePromptModal({ isOpen, onClose, currentName, onConfirmRename }) {
             <button
               type="button"
               onClick={onClose}
-              className="py-2.5 px-3 rounded-xl bg-blue-950 hover:bg-slate-800 text-sky-300 border border-sky-300/40 text-xs font-bold tracking-wider uppercase cursor-pointer"
+              className="py-2.5 px-3 rounded-xl border text-xs font-bold uppercase cursor-pointer hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border-subtle)',
+              }}
             >
               BATAL
             </button>
             <button
               type="submit"
               disabled={!nameValue.trim()}
-              className="py-2.5 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 font-bold text-xs tracking-wider uppercase cursor-pointer"
+              className="py-2.5 px-3 rounded-xl text-xs font-bold uppercase cursor-pointer disabled:opacity-40 transition active:scale-95"
+              style={{
+                backgroundColor: 'var(--color-accent)',
+                color: 'var(--color-accent-text)',
+              }}
             >
-              UBAH NAMA
+              SIMPAN
             </button>
           </div>
         </form>
@@ -1085,31 +2378,40 @@ function RealTimeChatOverlay({ isOpen, onClose, localCallsign, onUnreadChange })
       await send(text);
       setInputMessage('');
     } catch (err) {
-      console.error('Gagal mengirim pesan chat Data Channel:', err);
+      console.error('Gagal kirim pesan:', err);
     }
   };
 
   if (!isOpen) return null;
 
   return (
-    <aside className="absolute top-2 right-2 bottom-2 z-50 w-[calc(100%-1rem)] sm:w-88 md:w-96 bg-slate-900/95 backdrop-blur-md border border-sky-300/40 rounded-xl shadow-[0_0_35px_rgba(2,6,23,0.85)] flex flex-col overflow-hidden">
-      <div className="shrink-0 px-4 py-3 bg-blue-950/90 border-b border-sky-300/30 flex items-center justify-between">
+    <aside
+      className="absolute top-2 right-2 bottom-20 z-50 w-[calc(100%-1rem)] sm:w-88 md:w-96 rounded-2xl shadow-2xl border flex flex-col overflow-hidden"
+      style={{
+        backgroundColor: 'var(--color-surface)',
+        borderColor: 'var(--color-border)',
+        color: 'var(--color-text)',
+        backdropFilter: 'blur(16px)',
+      }}
+    >
+      <div
+        className="shrink-0 px-4 py-3 border-b flex items-center justify-between"
+        style={{ borderColor: 'var(--color-border-subtle)' }}
+      >
         <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-sky-300" />
+          <MessageSquare className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
           <div>
-            <h3 className="text-xs sm:text-sm font-bold text-sky-300 tracking-wider uppercase">
-              CHAT KORESPONDENSI TAKTIS
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+              OBROLAN RAPAT
             </h3>
-            <p className="text-[10px] text-cyan-300/80">
-              WEBRTC DATA CHANNEL · REAL-TIME
-            </p>
+            <p className="text-[10px] opacity-75">WebRTC Data Channel Real-time</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-300/30 text-sky-200 cursor-pointer"
-          title="Tutup Chat"
+          className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+          style={{ borderColor: 'var(--color-border-subtle)' }}
         >
           <X className="w-4 h-4" />
         </button>
@@ -1117,27 +2419,22 @@ function RealTimeChatOverlay({ isOpen, onClose, localCallsign, onUnreadChange })
 
       <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5">
         {chatMessages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center px-4 text-slate-400">
-            <MessageSquare className="w-8 h-8 text-sky-300/40 mb-2" />
-            <p className="text-xs font-bold text-sky-200">
-              Belum Ada Pesan Korespondensi
-            </p>
-            <p className="text-[11px] text-slate-400 mt-1">
-              Kirim instruksi atau koordinat rapat secara real-time ke seluruh personel di room ini.
-            </p>
+          <div className="h-full flex flex-col items-center justify-center text-center px-4 opacity-70">
+            <MessageSquare className="w-8 h-8 opacity-40 mb-2" />
+            <p className="text-xs font-bold">Belum Ada Pesan</p>
+            <p className="text-[11px] opacity-75 mt-0.5">Kirim pesan real-time ke semua peserta rapat.</p>
           </div>
         ) : (
           chatMessages.map((msg, idx) => {
             const metaSender = parseParticipantMetadata(msg.from);
             const sender =
-              metaSender?.callsign || msg.from?.name || msg.from?.identity || 'PERSONEL';
+              metaSender?.callsign || msg.from?.name || msg.from?.identity || 'PESERTA';
             const isSelf =
               msg.from?.isLocal ||
               sender.toUpperCase() === String(localCallsign).toUpperCase();
             const timeStr = new Date(msg.timestamp).toLocaleTimeString('id-ID', {
               hour: '2-digit',
               minute: '2-digit',
-              second: '2-digit',
             });
 
             return (
@@ -1145,18 +2442,19 @@ function RealTimeChatOverlay({ isOpen, onClose, localCallsign, onUnreadChange })
                 key={msg.id || `${msg.timestamp}-${idx}`}
                 className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'}`}
               >
-                <div className="flex items-center gap-1.5 mb-1 px-1">
-                  <span className="text-[10px] font-bold tracking-wider uppercase text-sky-300">
-                    {isSelf ? `${sender} (ANDA)` : sender}
-                  </span>
-                  <span className="text-[9px] text-slate-400">{timeStr}</span>
+                <div className="flex items-center gap-1.5 mb-0.5 px-1 text-[10px] opacity-75">
+                  <span className="font-bold">{isSelf ? `${sender} (Anda)` : sender}</span>
+                  <span className="text-[9px]">{timeStr}</span>
                 </div>
                 <div
-                  className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed break-words ${
-                    isSelf
-                      ? 'bg-sky-400/20 border border-sky-300/50 text-sky-100'
-                      : 'bg-blue-950/90 border border-blue-400/35 text-slate-100'
+                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-xs leading-relaxed break-words shadow-xs ${
+                    isSelf ? 'text-white' : 'border'
                   }`}
+                  style={{
+                    backgroundColor: isSelf ? 'var(--color-accent)' : 'var(--color-surface-subtle)',
+                    borderColor: isSelf ? undefined : 'var(--color-border-subtle)',
+                    color: isSelf ? 'var(--color-accent-text)' : 'var(--color-text)',
+                  }}
                 >
                   {msg.message}
                 </div>
@@ -1169,22 +2467,31 @@ function RealTimeChatOverlay({ isOpen, onClose, localCallsign, onUnreadChange })
 
       <form
         onSubmit={handleSendMessage}
-        className="shrink-0 p-3 bg-blue-950/90 border-t border-sky-300/30 flex items-center gap-2"
+        className="shrink-0 p-2.5 border-t flex items-center gap-2"
+        style={{ borderColor: 'var(--color-border-subtle)' }}
       >
         <input
           type="text"
           value={inputMessage}
           onChange={(e) => setInputMessage(e.target.value)}
-          placeholder="Ketik pesan rapat koordinasi..."
-          className="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-sky-300/40 text-xs text-sky-100 placeholder-slate-400 focus:outline-none focus:border-cyan-300"
+          placeholder="Ketik pesan..."
+          className="flex-1 px-3 py-2 rounded-xl text-xs border focus:outline-none"
+          style={{
+            backgroundColor: 'var(--color-input-bg)',
+            borderColor: 'var(--color-input-border)',
+            color: 'var(--color-input-text)',
+          }}
         />
         <button
           type="submit"
           disabled={!inputMessage.trim() || isSending}
-          className="px-3.5 py-2 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 font-bold text-xs tracking-wider uppercase flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+          className="px-3.5 py-2 rounded-xl font-bold text-xs uppercase flex items-center gap-1 transition cursor-pointer disabled:opacity-40"
+          style={{
+            backgroundColor: 'var(--color-accent)',
+            color: 'var(--color-accent-text)',
+          }}
         >
           <Send className="w-3.5 h-3.5" />
-          <span>KIRIM</span>
         </button>
       </form>
     </aside>
@@ -1193,105 +2500,7 @@ function RealTimeChatOverlay({ isOpen, onClose, localCallsign, onUnreadChange })
 
 /**
  * ============================================================================
- * MODAL DAFTAR PERSONEL AKTIF & TELEMETRI GPS
- * ============================================================================
- */
-function RealTimeParticipantsModal({ isOpen, onClose, roomName, localGps, localCallsign }) {
-  const participants = useParticipants();
-
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-lg max-h-[82dvh] bg-slate-900 border border-sky-300/45 rounded-xl shadow-[0_0_40px_rgba(56,189,248,0.25)] flex flex-col overflow-hidden">
-        <div className="px-4 py-3 bg-blue-950/90 border-b border-sky-300/30 flex items-center justify-between">
-          <div>
-            <h3 className="text-xs sm:text-sm font-bold text-sky-300 tracking-wider uppercase">
-              DAFTAR PERSONEL & POSISI GPS ({participants.length})
-            </h3>
-            <p className="text-[10px] text-cyan-300/80">
-              ROOM: {roomName} · PRIORITAS SHARE SCREEN & ACTIVE SPEAKER
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-slate-900 border border-sky-300/30 text-sky-200 hover:bg-slate-800 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
-          {participants.map((p) => {
-            const meta = parseParticipantMetadata(p);
-            const latLngCoord = p.isLocal
-              ? localGps?.latLngText || meta?.latLng
-              : meta?.latLng ||
-                (typeof meta?.lat === 'number' && typeof meta?.lng === 'number'
-                  ? `${Number(meta.lat).toFixed(5)},${Number(meta.lng).toFixed(5)}`
-                  : '');
-            const regionText = p.isLocal
-              ? localGps?.location || meta?.location
-              : meta?.location || meta?.region;
-            const displayCallsign =
-              meta?.callsign || p.name || (p.isLocal ? localCallsign : '') || p.identity;
-
-            return (
-              <ParticipantContextIfNeeded key={p.identity} participant={p}>
-                <div className="flex items-start justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-blue-950/60 border border-sky-300/30">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <UserCheck className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-xs font-bold text-sky-100 truncate">
-                        {displayCallsign} {p.isLocal ? '(ANDA)' : ''}
-                      </p>
-                      <p className="text-[10px] text-cyan-300/80">
-                        {p.isScreenShareEnabled
-                          ? 'PRIORITAS 1: SEDANG SHARE SCREEN'
-                          : p.isSpeaking
-                          ? 'PRIORITAS 2: ACTIVE SPEAKER'
-                          : 'PRIORITAS 3: STANDBY'}
-                      </p>
-
-                      {latLngCoord ? (
-                        <div className="pt-1 text-[10px] font-mono text-sky-200 space-y-0.5">
-                          <div className="flex items-center gap-1 text-cyan-300 font-bold">
-                            <MapPin className="w-3 h-3 shrink-0" />
-                            <span>{latLngCoord}</span>
-                          </div>
-                          {regionText && (
-                            <div className="text-sky-300/90 pl-4">{regionText}</div>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="text-[10px] text-slate-400 italic pt-0.5">
-                          GPS Standby / belum diizinkan
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 px-2 py-1 rounded bg-slate-900 border border-sky-300/30 shrink-0">
-                    <ConnectionQualityIndicator />
-                  </div>
-                </div>
-              </ParticipantContextIfNeeded>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * ============================================================================
- * HOOK PEREKAM AUDIO RAPAT DENGAN UKURAN PALING KECIL (AUDIO ONLY)
- * - Merekam HANYA audio rapat (microphone lokal + audio peserta WebRTC LiveKit)
- * - Menggunakan MediaRecorder khusus audio dengan bitrate rendah (28 kbps)
- * - Bebas dari kamera / video layar (video: false)
- * - Menyimpan berkas audio (.webm / .m4a / .ogg)
+ * HOOK PEREKAM AUDIO RAPAT HEMAT UKURAN (28 KBPS OPUS)
  * ============================================================================
  */
 function useMeetingAudioRecorder({ roomName, room }) {
@@ -1300,7 +2509,6 @@ function useMeetingAudioRecorder({ roomName, room }) {
   const [recordedData, setRecordedData] = useState(null);
   const [showResultModal, setShowResultModal] = useState(false);
   const [recorderError, setRecorderError] = useState(null);
-  const [micActive, setMicActive] = useState(false);
 
   const mediaRecorderRef = useRef(null);
   const audioContextRef = useRef(null);
@@ -1308,11 +2516,6 @@ function useMeetingAudioRecorder({ roomName, room }) {
   const chunksRef = useRef([]);
   const timerIntervalRef = useRef(null);
   const startTimeRef = useRef(0);
-
-  const isSupported =
-    typeof window !== 'undefined' &&
-    typeof MediaRecorder !== 'undefined' &&
-    Boolean(navigator.mediaDevices?.getUserMedia);
 
   const getSupportedAudioMimeType = () => {
     if (typeof MediaRecorder === 'undefined') return { mime: '', ext: 'webm' };
@@ -1323,7 +2526,6 @@ function useMeetingAudioRecorder({ roomName, room }) {
       { mime: 'audio/ogg', ext: 'ogg' },
       { mime: 'audio/mp4;codecs=mp4a.40.2', ext: 'm4a' },
       { mime: 'audio/mp4', ext: 'm4a' },
-      { mime: 'audio/aac', ext: 'aac' },
     ];
     for (const c of candidates) {
       if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c.mime)) {
@@ -1337,104 +2539,50 @@ function useMeetingAudioRecorder({ roomName, room }) {
     setRecorderError(null);
 
     if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') {
-      setRecorderError(
-        'Perangkat atau browser Anda tidak mendukung perekaman audio MediaRecorder.'
-      );
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setRecorderError(
-        'Perangkat atau browser tidak mendukung akses mikrofon getUserMedia.'
-      );
+      setRecorderError('Browser Anda tidak mendukung perekaman audio MediaRecorder.');
       return;
     }
 
     try {
-      // 1. Ambil stream audio mikrofon lokal (TIDAK menyalakan kamera: video false)
-      let micStream = null;
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-          video: false, // JAMINAN: Kinerja khusus audio tanpa kamera
-        });
-        localMicStreamRef.current = micStream;
-        setMicActive(true);
-      } catch (micErr) {
-        setMicActive(false);
-        if (
-          micErr.name === 'NotAllowedError' ||
-          micErr.name === 'PermissionDeniedError' ||
-          micErr.message?.includes('Permission denied')
-        ) {
-          setRecorderError(
-            'Izin mikrofon ditolak oleh browser/sistem. Harap izinkan akses mikrofon di pengaturan browser untuk merekam audio rapat.'
-          );
-          return;
-        } else if (micErr.name === 'NotFoundError' || micErr.name === 'DevicesNotFoundError') {
-          setRecorderError(
-            'Perangkat mikrofon tidak ditemukan di sistem Anda.'
-          );
-          return;
-        }
-        throw micErr;
-      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      audioContextRef.current = audioCtx;
+      const dest = audioCtx.createMediaStreamDestination();
 
-      // 2. Gabungkan stream mikrofon lokal & track audio peserta rapat (LiveKit WebRTC)
-      let recordStream = micStream;
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          const audioCtx = new AudioCtx();
-          audioContextRef.current = audioCtx;
-          const dest = audioCtx.createMediaStreamDestination();
+      const micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      localMicStreamRef.current = micStream;
+      const micSource = audioCtx.createMediaStreamSource(micStream);
+      micSource.connect(dest);
 
-          // Hubungkan mikrofon lokal
-          const micSource = audioCtx.createMediaStreamSource(micStream);
-          micSource.connect(dest);
-
-          // Hubungkan audio track dari remote participants LiveKit jika tersedia
-          if (room?.remoteParticipants) {
-            room.remoteParticipants.forEach((p) => {
-              p.audioTrackPublications?.forEach((pub) => {
-                if (pub.track?.mediaStreamTrack) {
-                  try {
-                    const remoteStream = new MediaStream([pub.track.mediaStreamTrack]);
-                    const remoteSource = audioCtx.createMediaStreamSource(remoteStream);
-                    remoteSource.connect(dest);
-                  } catch (trackMixErr) {
-                    console.warn('Gagal mem-mix audio remote peserta:', trackMixErr);
-                  }
-                }
-              });
-            });
+      // Campur audio peserta lain dari DOM
+      const remoteElements = document.querySelectorAll('audio, video');
+      remoteElements.forEach((el) => {
+        try {
+          if (el.srcObject instanceof MediaStream) {
+            const remoteSource = audioCtx.createMediaStreamSource(el.srcObject);
+            remoteSource.connect(dest);
           }
-
-          if (dest.stream?.getAudioTracks().length > 0) {
-            recordStream = dest.stream;
-          }
+        } catch {
+          // Abaikan
         }
-      } catch (mixErr) {
-        console.warn('Web Audio API mix gagal, menggunakan mic stream langsung:', mixErr);
-        recordStream = micStream;
+      });
+
+      const { mime, ext } = getSupportedAudioMimeType();
+      const options = {
+        audioBitsPerSecond: 28000, // 28 kbps hemat bandwidth
+      };
+      if (mime) {
+        options.mimeType = mime;
       }
 
       chunksRef.current = [];
-      const selectedType = getSupportedAudioMimeType();
-
-      // Bitrate rendah khusus audio: 28000 bps (sangat hemat ukuran file!)
-      const recorderOptions = {
-        audioBitsPerSecond: 28000,
-      };
-      if (selectedType.mime) {
-        recorderOptions.mimeType = selectedType.mime;
-      }
-
-      const recorder = new MediaRecorder(recordStream, recorderOptions);
+      const recorder = new MediaRecorder(dest.stream, options);
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {
@@ -1444,52 +2592,38 @@ function useMeetingAudioRecorder({ roomName, room }) {
       };
 
       recorder.onstop = () => {
-        clearInterval(timerIntervalRef.current);
-        const mime = selectedType.mime || 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: mime });
+        const totalDuration = Math.round((Date.now() - startTimeRef.current) / 1000);
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mimeType });
         const url = URL.createObjectURL(blob);
+        const sizeKb = (blob.size / 1024).toFixed(1);
+        const sizeMb = (blob.size / (1024 * 1024)).toFixed(2);
+        const sizeText = blob.size > 1024 * 1024 ? `${sizeMb} MB` : `${sizeKb} KB`;
 
-        const totalBytes = blob.size;
-        let sizeText = `${(totalBytes / 1024).toFixed(1)} KB`;
-        if (totalBytes >= 1024 * 1024) {
-          sizeText = `${(totalBytes / (1024 * 1024)).toFixed(2)} MB`;
-        }
+        const min = Math.floor(totalDuration / 60);
+        const sec = totalDuration % 60;
+        const durText = `${min < 10 ? '0' : ''}${min}:${sec < 10 ? '0' : ''}${sec}`;
 
-        const durationSeconds = Math.max(1, Math.floor((Date.now() - startTimeRef.current) / 1000));
-        const mins = String(Math.floor(durationSeconds / 60)).padStart(2, '0');
-        const secs = String(durationSeconds % 60).padStart(2, '0');
-        const durationText = `${mins}:${secs}`;
-
-        const dateTag = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
-        const ext = selectedType.ext || 'webm';
-        const fileName = `VIDCOMM_AUDIO_${roomName || 'RAPAT'}_${dateTag}.${ext}`;
+        const timestampStr = new Date().toISOString().replace(/[:.]/g, '-');
+        const fileName = `ZOOMAU_REKAMAN_${roomName || 'RAPAT'}_${timestampStr}.${ext}`;
 
         setRecordedData({
           blob,
           url,
           sizeText,
+          durationText: durText,
           fileName,
-          durationText,
-          mimeType: mime,
-          ext,
-          recordedAt: new Date().toLocaleString('id-ID'),
         });
+
         setShowResultModal(true);
         setIsRecording(false);
-        setMicActive(false);
+        setRecordingSeconds(0);
 
-        // Hentikan micStream tracks
         if (localMicStreamRef.current) {
           localMicStreamRef.current.getTracks().forEach((t) => t.stop());
-          localMicStreamRef.current = null;
         }
-
-        // Tutup audio context
         if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-          try {
-            audioContextRef.current.close();
-          } catch {}
-          audioContextRef.current = null;
+          audioContextRef.current.close().catch(() => {});
         }
       };
 
@@ -1502,82 +2636,228 @@ function useMeetingAudioRecorder({ roomName, room }) {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
     } catch (err) {
-      console.error('Perekaman audio rapat gagal dimulai:', err);
       setRecorderError(
-        err.message || 'Gagal memulai perekaman audio rapat. Pastikan izin mikrofon telah diberikan.'
+        err?.message || 'Izin mikrofon ditolak atau gagal menginisialisasi MediaRecorder.'
       );
       setIsRecording(false);
-      setMicActive(false);
     }
-  }, [roomName, room]);
+  }, [roomName]);
 
   const stopRecording = useCallback(() => {
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
         mediaRecorderRef.current.stop();
-      } catch (err) {
-        console.warn('Gagal menghentikan mediaRecorder audio:', err);
+      } catch {
+        // Abaikan
       }
     }
-    clearInterval(timerIntervalRef.current);
-    setIsRecording(false);
   }, []);
 
   const dismissResultModal = useCallback(() => {
     setShowResultModal(false);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      clearInterval(timerIntervalRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        try {
-          mediaRecorderRef.current.stop();
-        } catch {}
-      }
-      if (localMicStreamRef.current) {
-        localMicStreamRef.current.getTracks().forEach((t) => t.stop());
-      }
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        try {
-          audioContextRef.current.close();
-        } catch {}
-      }
-    };
-  }, []);
-
-  const formattedMins = String(Math.floor(recordingSeconds / 60)).padStart(2, '0');
-  const formattedSecs = String(recordingSeconds % 60).padStart(2, '0');
-  const durationText = `${formattedMins}:${formattedSecs}`;
-
-  // Estimasi ukuran file saat audio berjalan (~3.5 KB/detik pada bitrate 28 kbps)
-  const estBytes = recordingSeconds * 3500;
-  let estimatedSizeText = `${(estBytes / 1024).toFixed(0)} KB`;
-  if (estBytes >= 1024 * 1024) {
-    estimatedSizeText = `${(estBytes / (1024 * 1024)).toFixed(2)} MB`;
-  }
+  const min = Math.floor(recordingSeconds / 60);
+  const sec = recordingSeconds % 60;
+  const durationText = `${min < 10 ? '0' : ''}${min}:${sec < 10 ? '0' : ''}${sec}`;
+  const estimatedKb = Math.round((recordingSeconds * 28) / 8);
+  const estimatedSizeText =
+    estimatedKb > 1024
+      ? `${(estimatedKb / 1024).toFixed(2)} MB`
+      : `${estimatedKb} KB`;
 
   return {
-    isSupported,
     isRecording,
     recordingSeconds,
     durationText,
     estimatedSizeText,
-    recordedData,
-    showResultModal,
-    recorderError,
-    setRecorderError,
-    micActive,
     startRecording,
     stopRecording,
+    recordedData,
+    showResultModal,
     dismissResultModal,
+    recorderError,
+    setRecorderError,
   };
 }
 
 /**
  * ============================================================================
- * HOOK VOICE-TO-TEXT TRANSKRIPSI UCAPAN REAL-TIME BAHASA INDONESIA (id-ID)
- * (Timestamp, format taktis, salin clipboard, dan unduh berkas .txt)
+ * MODAL HASIL REKAMAN AUDIO RAPAT
+ * ============================================================================
+ */
+function AudioRecordingResultModal({ isOpen, onClose, recordedData }) {
+  if (!isOpen || !recordedData) return null;
+
+  const handleDownload = () => {
+    if (!recordedData.url) return;
+    const a = document.createElement('a');
+    a.href = recordedData.url;
+    a.download = recordedData.fileName || 'ZOOMAU_AUDIO_REKAMAN.webm';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div
+        className="w-full max-w-md rounded-2xl p-5 border shadow-2xl space-y-4"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      >
+        <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
+              <Mic className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+                REKAMAN AUDIO SELESAI
+              </h3>
+              <p className="text-[10px] opacity-75 font-mono">
+                Hemat Ukuran · {recordedData.sizeText}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div
+          className="p-3.5 rounded-xl border space-y-2"
+          style={{
+            backgroundColor: 'var(--color-surface-subtle)',
+            borderColor: 'var(--color-border-subtle)',
+          }}
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold flex items-center gap-1.5">
+              <Volume2 className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
+              Dengarkan Rekaman:
+            </span>
+            <span className="font-mono font-bold" style={{ color: 'var(--color-accent)' }}>
+              {recordedData.durationText}
+            </span>
+          </div>
+          <audio src={recordedData.url} controls className="w-full rounded-lg" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 text-xs text-center">
+          <div
+            className="p-2 rounded-xl border"
+            style={{
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-border-subtle)',
+            }}
+          >
+            <div className="text-[10px] opacity-75 font-bold uppercase">DURASI</div>
+            <div className="font-mono font-bold mt-0.5">{recordedData.durationText}</div>
+          </div>
+          <div
+            className="p-2 rounded-xl border"
+            style={{
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-border-subtle)',
+            }}
+          >
+            <div className="text-[10px] opacity-75 font-bold uppercase">UKURAN FILE</div>
+            <div className="font-mono font-bold mt-0.5">{recordedData.sizeText}</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="py-2.5 px-3 rounded-xl border text-xs font-bold uppercase cursor-pointer hover:opacity-80"
+            style={{
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-border-subtle)',
+            }}
+          >
+            TUTUP
+          </button>
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="py-2.5 px-3 rounded-xl text-xs font-bold uppercase flex items-center justify-center gap-1.5 cursor-pointer shadow-md transition active:scale-95"
+            style={{
+              backgroundColor: 'var(--color-accent)',
+              color: 'var(--color-accent-text)',
+            }}
+          >
+            <Download className="w-4 h-4" />
+            <span>SIMPAN AUDIO</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ============================================================================
+ * MODAL PERINGATAN KENDALA REKAM AUDIO
+ * ============================================================================
+ */
+function AudioRecorderErrorModal({ isOpen, onClose, errorMessage }) {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div
+        className="w-full max-w-sm rounded-2xl p-5 border shadow-2xl space-y-4"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+        }}
+      >
+        <div className="flex items-center gap-2.5 border-b pb-2.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
+          <AlertCircle className="w-5 h-5 text-amber-500 shrink-0" />
+          <div>
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+              KENDALA REKAM AUDIO
+            </h3>
+            <p className="text-[10px] opacity-75">Izin Mikrofon / MediaRecorder</p>
+          </div>
+        </div>
+
+        <p className="text-xs leading-relaxed opacity-90">{errorMessage}</p>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full py-2.5 px-3 rounded-xl font-bold text-xs uppercase cursor-pointer transition active:scale-95"
+          style={{
+            backgroundColor: 'var(--color-accent)',
+            color: 'var(--color-accent-text)',
+          }}
+        >
+          SAYA PAHAM
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ============================================================================
+ * HOOK VOICE-TO-TEXT (BAHASA INDONESIA id-ID)
  * ============================================================================
  */
 function useVoiceToText({ localCallsign, roomName }) {
@@ -1618,50 +2898,43 @@ function useVoiceToText({ localCallsign, roomName }) {
         if (event.error === 'no-speech' || event.error === 'aborted') {
           return;
         }
-
-        console.warn('Web Speech API error:', event.error);
         if (event.error === 'not-allowed') {
-          setSpeechError(
-            'Izin mikrofon untuk transkripsi suara ditolak di browser. Mohon izinkan mikrofon.'
-          );
+          setSpeechError('Izin mikrofon untuk transkripsi suara ditolak di browser.');
           shouldListenRef.current = false;
           setIsListening(false);
-        } else if (event.error === 'network') {
-          setSpeechError('Koneksi layanan transkripsi terputus. Mencoba menghubungkan kembali...');
-        } else {
-          setSpeechError(`Kendala pengenalan suara: ${event.error}`);
         }
       };
 
       recognition.onresult = (event) => {
-        let currentInterim = '';
+        let finalStr = '';
+        let interimStr = '';
+
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          const item = event.results[i];
-          const text = item[0]?.transcript || '';
-          if (item.isFinal) {
-            const cleanText = text.trim();
-            if (cleanText) {
-              const now = new Date();
-              const timeStr = now.toLocaleTimeString('id-ID', {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              });
-              setTranscriptList((prev) => [
-                ...prev,
-                {
-                  id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                  timestamp: timeStr,
-                  speaker: localCallsign || 'PERSONEL',
-                  text: cleanText,
-                },
-              ]);
-            }
+          const transcript = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalStr += transcript + ' ';
           } else {
-            currentInterim += text;
+            interimStr += transcript;
           }
         }
-        setInterimText(currentInterim);
+
+        setInterimText(interimStr);
+
+        if (finalStr.trim()) {
+          const newEntry = {
+            id: `${Date.now()}-${Math.random()}`,
+            speaker: localCallsign || 'PERSONEL',
+            text: finalStr.trim(),
+            timestamp: new Date().toLocaleTimeString('id-ID', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }),
+          };
+
+          setTranscriptList((prev) => [...prev, newEntry]);
+          setInterimText('');
+        }
       };
 
       recognition.onend = () => {
@@ -1673,13 +2946,11 @@ function useVoiceToText({ localCallsign, roomName }) {
           }
         } else {
           setIsListening(false);
-          setInterimText('');
         }
       };
 
       recognitionRef.current = recognition;
-    } catch (err) {
-      console.warn('SpeechRecognition init failed:', err);
+    } catch {
       setIsSupported(false);
     }
 
@@ -1688,37 +2959,32 @@ function useVoiceToText({ localCallsign, roomName }) {
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
-        } catch {}
+        } catch {
+          // Abaikan
+        }
       }
     };
   }, [localCallsign]);
 
   const startListening = useCallback(() => {
-    setSpeechError(null);
-    if (!isSupported || !recognitionRef.current) {
-      setSpeechError(
-        'Browser atau perangkat ini belum mendukung Web Speech API bawaan. Disarankan menggunakan Google Chrome atau Microsoft Edge.'
-      );
-      return;
-    }
+    if (!recognitionRef.current) return;
     shouldListenRef.current = true;
     try {
       recognitionRef.current.start();
-      setIsListening(true);
     } catch {
-      setIsListening(true);
+      // Abaikan
     }
-  }, [isSupported]);
+  }, []);
 
   const stopListening = useCallback(() => {
     shouldListenRef.current = false;
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {}
+    if (!recognitionRef.current) return;
+    try {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    } catch {
+      // Abaikan
     }
-    setIsListening(false);
-    setInterimText('');
   }, []);
 
   const toggleListening = useCallback(() => {
@@ -1729,68 +2995,45 @@ function useVoiceToText({ localCallsign, roomName }) {
     }
   }, [isListening, startListening, stopListening]);
 
-  const getFormattedTranscript = useCallback(() => {
-    const timestampStr = new Date().toLocaleString('id-ID');
-    const header = [
-      '================================================================',
-      'TACTICAL VIDCOMM DISKOMLEKAU — TRANSKRIP RAPAT ELEKTRONIK',
-      `RUANG RAPAT    : ${roomName || 'OPERASI'}`,
-      `WAKTU EXPORT   : ${timestampStr}`,
-      `TOTAL REKAMAN  : ${transcriptList.length} entri ucapan`,
-      'BAHASA         : Bahasa Indonesia (id-ID)',
-      '================================================================',
-      '',
-    ].join('\n');
-
-    const body = transcriptList
-      .map((item) => `[${item.timestamp}] ${item.speaker}: ${item.text}`)
-      .join('\n');
-
-    return `${header}${body}\n\n================================================================\nKLASIFIKASI: TERTUTUP - DISKOMLEKAU\n`;
-  }, [roomName, transcriptList]);
-
-  const handleCopyTranscript = useCallback(async () => {
-    if (transcriptList.length === 0) return;
-    const text = getFormattedTranscript();
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-      setCopyStatus('TERSALIN!');
-      setTimeout(() => setCopyStatus(''), 2500);
-    } catch (err) {
-      console.error('Gagal menyalin transkrip:', err);
-    }
-  }, [transcriptList.length, getFormattedTranscript]);
-
-  const handleDownloadTranscript = useCallback(() => {
-    if (transcriptList.length === 0) return;
-    const text = getFormattedTranscript();
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const dateTag = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
-    const filename = `TRANSKRIP_VIDCOMM_${roomName || 'RAPAT'}_${dateTag}.txt`;
-
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, [transcriptList.length, getFormattedTranscript, roomName]);
-
   const clearTranscript = useCallback(() => {
     setTranscriptList([]);
     setInterimText('');
   }, []);
+
+  const handleCopyTranscript = useCallback(async () => {
+    if (transcriptList.length === 0) return;
+    const fullText = transcriptList
+      .map((t) => `[${t.timestamp}] ${t.speaker}: ${t.text}`)
+      .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopyStatus('TERSALIN!');
+      setTimeout(() => setCopyStatus(''), 2000);
+    } catch {
+      // Abaikan
+    }
+  }, [transcriptList]);
+
+  const handleDownloadTranscript = useCallback(() => {
+    if (transcriptList.length === 0) return;
+    const header = `=== NOTULEN RAPAT ZOOMAU DISKOMLEKAU ===\nRoom: ${roomName}\nTanggal: ${new Date().toLocaleDateString('id-ID')}\n=========================================\n\n`;
+    const fullText =
+      header +
+      transcriptList
+        .map((t) => `[${t.timestamp}] ${t.speaker}:\n${t.text}\n`)
+        .join('\n');
+
+    const blob = new Blob([fullText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `NOTULEN_ZOOMAU_${roomName || 'RAPAT'}_${Date.now()}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, [transcriptList, roomName]);
 
   return {
     isSupported,
@@ -1803,157 +3046,15 @@ function useVoiceToText({ localCallsign, roomName }) {
     startListening,
     stopListening,
     toggleListening,
+    clearTranscript,
     handleCopyTranscript,
     handleDownloadTranscript,
-    clearTranscript,
   };
 }
 
 /**
  * ============================================================================
- * MODAL HASIL REKAMAN AUDIO RAPAT & SIMPAN/UNDUH (AUDIO ONLY - HEMAT UKURAN)
- * ============================================================================
- */
-function AudioRecordingResultModal({ isOpen, onClose, recordedData }) {
-  if (!isOpen || !recordedData) return null;
-
-  const handleDownload = () => {
-    if (!recordedData.url) return;
-    const a = document.createElement('a');
-    a.href = recordedData.url;
-    a.download = recordedData.fileName || 'VIDCOMM_AUDIO_REKAMAN.webm';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-sky-300/50 rounded-2xl p-5 shadow-[0_0_40px_rgba(56,189,248,0.25)] space-y-4">
-        <div className="flex items-center justify-between border-b border-sky-300/25 pb-2.5">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-emerald-950/80 border border-emerald-400/50 text-emerald-300">
-              <Mic className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-bold text-sky-300 tracking-wider uppercase">
-                REKAMAN AUDIO SELESAI
-              </h3>
-              <p className="text-[10px] text-cyan-300 font-mono">
-                AUDIO ONLY · HEMAT UKURAN · {recordedData.sizeText}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-blue-950 border border-sky-300/30 text-sky-300 hover:bg-slate-800 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Audio Player Preview */}
-        <div className="p-4 rounded-xl bg-blue-950/60 border border-sky-300/30 space-y-2">
-          <div className="flex items-center justify-between text-xs text-sky-200">
-            <span className="flex items-center gap-1.5 font-bold">
-              <Volume2 className="w-4 h-4 text-cyan-300" />
-              <span>Dengarkan Hasil Rekaman Audio</span>
-            </span>
-            <span className="font-mono text-cyan-300 font-bold">{recordedData.durationText}</span>
-          </div>
-          <audio
-            src={recordedData.url}
-            controls
-            className="w-full accent-cyan-400 rounded-lg"
-          />
-        </div>
-
-        {/* Info Grid */}
-        <div className="grid grid-cols-3 gap-2 text-xs">
-          <div className="bg-blue-950/70 border border-sky-300/25 p-2 rounded-lg text-center">
-            <div className="text-[10px] text-sky-300/80 uppercase font-semibold">DURASI</div>
-            <div className="font-mono font-bold text-sky-100 mt-0.5">{recordedData.durationText}</div>
-          </div>
-          <div className="bg-blue-950/70 border border-sky-300/25 p-2 rounded-lg text-center">
-            <div className="text-[10px] text-cyan-300/80 uppercase font-semibold">UKURAN FILE</div>
-            <div className="font-mono font-bold text-cyan-200 mt-0.5">{recordedData.sizeText}</div>
-          </div>
-          <div className="bg-blue-950/70 border border-sky-300/25 p-2 rounded-lg text-center">
-            <div className="text-[10px] text-sky-300/80 uppercase font-semibold">BITRATE</div>
-            <div className="font-mono font-bold text-emerald-300 mt-0.5">28 kbps</div>
-          </div>
-        </div>
-
-        <div className="text-[11px] text-sky-300/80 font-mono bg-slate-950/60 p-2.5 rounded-lg border border-sky-300/20 truncate">
-          Berkas: <span className="text-cyan-300">{recordedData.fileName}</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="py-2.5 px-3 rounded-xl bg-blue-950 hover:bg-slate-800 text-sky-300 border border-sky-300/40 text-xs font-bold tracking-wider uppercase cursor-pointer"
-          >
-            TUTUP
-          </button>
-          <button
-            type="button"
-            onClick={handleDownload}
-            className="py-2.5 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(34,211,238,0.4)]"
-          >
-            <Download className="w-4 h-4" />
-            <span>SIMPAN AUDIO</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * ============================================================================
- * MODAL PERINGATAN KENDALA REKAM AUDIO / IZIN MIKROFON DITOLAK
- * ============================================================================
- */
-function AudioRecorderErrorModal({ isOpen, onClose, errorMessage }) {
-  if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-slate-900 border border-amber-400/50 rounded-2xl p-5 shadow-[0_0_35px_rgba(245,158,11,0.25)] space-y-4">
-        <div className="flex items-center gap-2.5 border-b border-amber-400/25 pb-2.5">
-          <AlertCircle className="w-5 h-5 text-amber-400 shrink-0" />
-          <div>
-            <h3 className="text-xs sm:text-sm font-bold text-amber-300 tracking-wider uppercase">
-              KENDALA REKAM AUDIO RAPAT
-            </h3>
-            <p className="text-[10px] text-amber-200/80">IZIN MIKROFON / MEDIARECORDER</p>
-          </div>
-        </div>
-
-        <div className="p-3 bg-amber-950/40 border border-amber-400/30 rounded-xl text-xs text-amber-100 leading-relaxed space-y-2">
-          <p>{errorMessage}</p>
-          <p className="text-[11px] text-amber-300/90 font-mono">
-            Pastikan Anda telah memberikan izin mikrofon pada ikon gembok/izin di address bar browser agar perekaman audio dapat berjalan.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs tracking-wider uppercase cursor-pointer"
-        >
-          SAYA PAHAM
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * ============================================================================
- * DRAWER / MODAL TRANSKRIPSI VOICE-TO-TEXT (BAHASA INDONESIA id-ID)
+ * DRAWER / MODAL TRANSKRIPSI VOICE-TO-TEXT (id-ID)
  * ============================================================================
  */
 function VoiceToTextDrawer({ isOpen, onClose, voiceState, roomName }) {
@@ -1968,192 +3069,131 @@ function VoiceToTextDrawer({ isOpen, onClose, voiceState, roomName }) {
   if (!isOpen) return null;
 
   return (
-    <aside className="absolute top-2 right-2 bottom-2 z-50 w-[calc(100%-1rem)] sm:w-96 md:w-[420px] bg-slate-900/95 backdrop-blur-md border border-cyan-300/40 rounded-xl shadow-[0_0_35px_rgba(2,6,23,0.85)] flex flex-col overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 px-4 py-3 bg-blue-950/90 border-b border-sky-300/30 flex items-center justify-between">
+    <aside
+      className="absolute top-2 right-2 bottom-20 z-50 w-[calc(100%-1rem)] sm:w-96 md:w-[420px] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+      style={{
+        backgroundColor: 'var(--color-surface)',
+        borderColor: 'var(--color-border)',
+        color: 'var(--color-text)',
+        backdropFilter: 'blur(16px)',
+      }}
+    >
+      <div
+        className="shrink-0 px-4 py-3 border-b flex items-center justify-between"
+        style={{ borderColor: 'var(--color-border-subtle)' }}
+      >
         <div className="flex items-center gap-2">
-          <FileText className="w-4 h-4 text-cyan-300" />
+          <FileText className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
           <div>
-            <h3 className="text-xs sm:text-sm font-bold text-sky-300 tracking-wider uppercase">
+            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
               TRANSKRIPSI UCAPAN (VTT)
             </h3>
-            <p className="text-[10px] text-cyan-300 font-mono">
-              BAHASA INDONESIA (id-ID) · ROOM: {roomName}
-            </p>
+            <p className="text-[10px] opacity-75">Bahasa Indonesia (id-ID)</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-300/30 text-sky-200 cursor-pointer"
-          title="Tutup Panel Transkrip"
+          className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+          style={{ borderColor: 'var(--color-border-subtle)' }}
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Action Sub-Bar */}
-      <div className="shrink-0 px-3 py-2 bg-slate-950/70 border-b border-sky-300/20 flex flex-wrap items-center justify-between gap-2">
-        {/* Toggle Listening Button */}
+      <div
+        className="shrink-0 px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs"
+        style={{ borderColor: 'var(--color-border-subtle)' }}
+      >
         <button
           type="button"
           onClick={voiceState.toggleListening}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer ${
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold uppercase transition cursor-pointer active:scale-95 ${
             voiceState.isListening
-              ? 'bg-red-600 hover:bg-red-500 text-white animate-pulse'
-              : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+              ? 'bg-red-600 text-white animate-pulse'
+              : 'text-white'
           }`}
-          title={voiceState.isListening ? 'Hentikan Pendeteksian Suara' : 'Mulai Mendengarkan Suara'}
+          style={!voiceState.isListening ? { backgroundColor: 'var(--color-accent)' } : undefined}
         >
-          {voiceState.isListening ? (
-            <>
-              <span className="w-2 h-2 rounded-full bg-white shadow-[0_0_6px_#fff]" />
-              <span>JEDA SUARA</span>
-            </>
-          ) : (
-            <>
-              <Mic className="w-3.5 h-3.5" />
-              <span>MULAI MENDENGAR</span>
-            </>
-          )}
+          <Mic className="w-3.5 h-3.5" />
+          <span>{voiceState.isListening ? 'JEDA' : 'MENDENGAR'}</span>
         </button>
 
-        <div className="flex items-center gap-1.5 ml-auto">
-          {/* Copy Button */}
+        <div className="flex items-center gap-1 ml-auto">
           <button
             type="button"
             onClick={voiceState.handleCopyTranscript}
             disabled={voiceState.transcriptList.length === 0}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-950 hover:bg-slate-800 disabled:opacity-40 border border-sky-300/35 text-sky-200 text-[10px] font-bold uppercase transition-colors cursor-pointer"
-            title="Salin Seluruh Transkrip ke Clipboard"
+            className="p-1.5 rounded-xl border hover:opacity-80 disabled:opacity-40 cursor-pointer"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+            title="Salin Transkrip"
           >
-            {voiceState.copyStatus ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-cyan-300" />
-                <span className="text-cyan-300">{voiceState.copyStatus}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5 text-sky-300" />
-                <span>SALIN TEKS</span>
-              </>
-            )}
+            {voiceState.copyStatus ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
           </button>
-
-          {/* Download .txt Button */}
           <button
             type="button"
             onClick={voiceState.handleDownloadTranscript}
             disabled={voiceState.transcriptList.length === 0}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-950 hover:bg-slate-800 disabled:opacity-40 border border-cyan-300/40 text-cyan-200 text-[10px] font-bold uppercase transition-colors cursor-pointer"
-            title="Unduh Berkas Transkrip Rapat .TXT"
+            className="p-1.5 rounded-xl border hover:opacity-80 disabled:opacity-40 cursor-pointer"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+            title="Unduh Berkas .TXT"
           >
-            <Download className="w-3.5 h-3.5 text-cyan-300" />
-            <span>UNDUH .TXT</span>
+            <Download className="w-3.5 h-3.5" />
           </button>
-
-          {/* Clear Button */}
           <button
             type="button"
             onClick={voiceState.clearTranscript}
             disabled={voiceState.transcriptList.length === 0}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-900/60 disabled:opacity-40 border border-red-500/30 text-red-300 text-[10px] font-bold uppercase transition-colors cursor-pointer"
-            title="Bersihkan Semua Catatan Transkrip"
+            className="p-1.5 rounded-xl border text-red-500 hover:opacity-80 disabled:opacity-40 cursor-pointer"
+            style={{ borderColor: 'var(--color-border-subtle)' }}
+            title="Hapus Semua"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>BERSIHKAN</span>
           </button>
         </div>
       </div>
 
-      {/* Body / Transcript Stream */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5">
-        {!voiceState.isSupported && (
-          <div className="p-3 bg-amber-950/60 border border-amber-400/50 rounded-xl text-xs text-amber-200 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-amber-300">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>BROWSER TIDAK MENDUKUNG WEB SPEECH API</span>
-            </div>
-            <p className="text-[11px] text-amber-200/90 leading-relaxed">
-              Browser ini tidak memiliki dukungan bawaan untuk Web Speech API. Disarankan menggunakan Google Chrome atau Microsoft Edge untuk menikmati fitur Voice-to-Text bahasa Indonesia.
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2">
+        {voiceState.transcriptList.length === 0 && !voiceState.interimText ? (
+          <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 opacity-70">
+            <Mic className="w-8 h-8 opacity-40 mb-2" />
+            <p className="text-xs font-bold uppercase">Transkrip Siap</p>
+            <p className="text-[11px] opacity-75 mt-0.5">
+              Setiap ucapan dalam bahasa Indonesia otomatis dicatat dengan stempel waktu akurat.
             </p>
           </div>
-        )}
-
-        {voiceState.speechError && (
-          <div className="p-2.5 bg-red-950/60 border border-red-500/50 rounded-xl text-xs text-red-200 flex items-start justify-between gap-2">
-            <div className="flex items-start gap-1.5">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <p className="text-[11px]">{voiceState.speechError}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => voiceState.setSpeechError(null)}
-              className="text-red-300 hover:text-white"
+        ) : (
+          voiceState.transcriptList.map((item) => (
+            <div
+              key={item.id}
+              className="p-2.5 rounded-xl border space-y-1"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border-subtle)',
+              }}
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
+              <div className="flex items-center justify-between gap-2 text-[10px] opacity-80">
+                <span className="font-bold">{item.speaker}</span>
+                <span className="font-mono">[{item.timestamp}]</span>
+              </div>
+              <p className="text-xs leading-relaxed select-text">{item.text}</p>
+            </div>
+          ))
         )}
 
-        {voiceState.transcriptList.length === 0 && !voiceState.interimText && (
-          <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 text-slate-400">
-            <div className="w-12 h-12 rounded-full bg-cyan-950/50 border border-cyan-400/30 flex items-center justify-center mb-3">
-              <Mic className="w-6 h-6 text-cyan-300" />
-            </div>
-            <p className="text-xs font-bold text-sky-200 uppercase tracking-wider">
-              Transkripsi Suara Standby
-            </p>
-            <p className="text-[11px] text-slate-400 mt-1 max-w-xs leading-relaxed">
-              Setiap ucapan dalam Bahasa Indonesia akan otomatis diubah menjadi teks tertulis dengan penanda waktu (timestamp) akurat.
-            </p>
-            {!voiceState.isListening && voiceState.isSupported && (
-              <button
-                type="button"
-                onClick={voiceState.startListening}
-                className="mt-4 px-3.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-              >
-                Aktifkan Sekarang
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* List of Transcripts */}
-        {voiceState.transcriptList.map((item) => (
-          <div
-            key={item.id}
-            className="p-2.5 rounded-lg bg-blue-950/60 border border-sky-300/25 space-y-1 transition-all"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold text-sky-300 tracking-wider uppercase">
-                {item.speaker}
-              </span>
-              <span className="text-[9px] font-mono text-cyan-300 bg-cyan-950/70 px-1.5 py-0.5 rounded border border-cyan-400/30">
-                [{item.timestamp}]
-              </span>
-            </div>
-            <p className="text-xs text-slate-100 leading-relaxed select-text">
-              {item.text}
-            </p>
-          </div>
-        ))}
-
-        {/* Live Interim Speech Bubble */}
         {voiceState.interimText && (
-          <div className="p-2.5 rounded-lg bg-cyan-950/50 border border-cyan-400/60 text-cyan-200 text-xs italic font-mono flex items-center gap-2 animate-pulse">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0" />
-            <span className="select-text">{voiceState.interimText}...</span>
+          <div
+            className="p-2.5 rounded-xl border text-xs italic font-mono flex items-center gap-2 animate-pulse"
+            style={{
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-accent)',
+            }}
+          >
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: 'var(--color-accent)' }} />
+            <span>{voiceState.interimText}...</span>
           </div>
         )}
-
         <div ref={messagesEndRef} />
-      </div>
-
-      {/* Footer Info */}
-      <div className="shrink-0 px-3.5 py-2 bg-slate-950/90 border-t border-sky-300/25 flex items-center justify-between text-[10px] font-mono text-sky-300/70">
-        <span>TOTAL: {voiceState.transcriptList.length} ENTRI</span>
-        <span className="text-cyan-300">BAHASA: INDONESIA (id-ID)</span>
       </div>
     </aside>
   );
@@ -2161,721 +3201,81 @@ function VoiceToTextDrawer({ isOpen, onClose, voiceState, roomName }) {
 
 /**
  * ============================================================================
- * WORKSPACE UTAMA DI DALAM <LiveKitRoom> (STATE: IN_CALL)
- * Mengimplementasikan Doktrin 1, 2, 3, 4, dan 5 secara terpadu
- * ============================================================================
- */
-function InCallWorkspace({
-  roomName,
-  participantName,
-  onUpdateParticipantName,
-  lowBandwidthMode,
-  localGps,
-  onToggleLowBandwidth,
-  onLeave,
-  onOpenQrModal,
-  onShareVtcLink,
-  shareLinkStatus,
-}) {
-  const room = useRoomContext();
-  const participants = useParticipants();
-  const { localParticipant, isCameraEnabled } = useLocalParticipant();
-  const connectionState = useConnectionState();
-  const isMobileDevice = useIsMobileDevice();
-
-  // Ambil seluruh track Camera (dengan placeholder) dan ScreenShare aktif
-  const allTracks = useTracks(
-    [
-      { source: Track.Source.Camera, withPlaceholder: true },
-      { source: Track.Source.ScreenShare, withPlaceholder: false },
-    ],
-    { onlySubscribed: false }
-  );
-
-  // State Pagination untuk Smart Grid 4 Kotak (Doktrin 2)
-  const [currentPage, setCurrentPage] = useState(0);
-
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  const [unreadChatCount, setUnreadChatCount] = useState(0);
-  const [showParticipantsModal, setShowParticipantsModal] = useState(false);
-  const [showRenameModal, setShowRenameModal] = useState(false);
-  const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
-
-  // Hook Rekam Audio Rapat Hemat Ukuran File (MediaRecorder Audio Only 28 kbps)
-  const audioRecorder = useMeetingAudioRecorder({ roomName, room });
-
-  // Hook Transkripsi Suara ke Teks Bahasa Indonesia (id-ID)
-  const voiceToText = useVoiceToText({ localCallsign: participantName, roomName });
-
-  // State Switch Camera Depan/Belakang (Doktrin 5)
-  const [activeCameraId, setActiveCameraId] = useState('');
-  const [cameraFacingMode, setCameraFacingMode] = useState('user');
-  const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
-
-  // DOKTRIN 3: Saat masuk IN_CALL, eksekusi `navigator.geolocation.getCurrentPosition()`
-  useEffect(() => {
-    if (localGps?.refreshGps) {
-      localGps.refreshGps();
-    }
-  }, [localGps?.refreshGps]);
-
-  // DOKTRIN 3: Simpan & sebarkan { callsign, lat, lng, location } menggunakan `localParticipant.setMetadata`
-  useEffect(() => {
-    if (!localParticipant || connectionState !== ConnectionState.Connected) {
-      return;
-    }
-
-    const payloadObj = {
-      callsign: participantName,
-      lat:
-        localGps?.available && typeof localGps.lat === 'number'
-          ? localGps.lat
-          : null,
-      lng:
-        localGps?.available && typeof localGps.lng === 'number'
-          ? localGps.lng
-          : null,
-      latLng: localGps?.latLngText || '',
-      location: localGps?.location || '',
-    };
-
-    const metadataString = JSON.stringify(payloadObj);
-
-    const publishMetadata = async () => {
-      try {
-        if (
-          typeof localParticipant.setMetadata === 'function' &&
-          localParticipant.metadata !== metadataString
-        ) {
-          await localParticipant.setMetadata(metadataString);
-        }
-
-        if (
-          typeof localParticipant.setName === 'function' &&
-          localParticipant.name !== participantName
-        ) {
-          await localParticipant.setName(participantName);
-        }
-      } catch (err) {
-        console.warn('Sinkronisasi metadata LiveKit tertunda:', err);
-      }
-    };
-
-    publishMetadata();
-  }, [
-    localParticipant,
-    connectionState,
-    participantName,
-    localGps?.available,
-    localGps?.lat,
-    localGps?.lng,
-    localGps?.latLngText,
-    localGps?.location,
-  ]);
-
-  // Sinkronisasi Mode Hemat Bandwidth
-  useEffect(() => {
-    if (!room) return;
-    try {
-      room.localParticipant?.setCameraEnabled(!lowBandwidthMode);
-      room.remoteParticipants?.forEach((p) => {
-        p.videoTrackPublications?.forEach((pub) => {
-          if (typeof pub.setEnabled === 'function') {
-            pub.setEnabled(!lowBandwidthMode);
-          }
-        });
-      });
-    } catch (err) {
-      console.warn('Gagal mengatur mode hemat bandwidth:', err);
-    }
-  }, [room, lowBandwidthMode]);
-
-  /**
-   * ============================================================================
-   * DOKTRIN 2: SMART GRID 4 KOTAK (PRIORITAS SUARA & SCREEN SHARE)
-   * Menggunakan `useParticipants()` dan mengurutkan (sort) otomatis dengan prioritas:
-   * (1) Peserta yang sedang Share Screen berada di urutan paling atas/pertama
-   * (2) Active Speaker (peserta yang sedang bersuara) berada di urutan berikutnya
-   * (3) Peserta diam berada di urutan terakhir
-   * ============================================================================
-   */
-  const sortedGridItems = useMemo(() => {
-    // Urutkan daftar peserta dari useParticipants() sesuai Doktrin 2
-    const sortedParticipants = [...participants].sort((a, b) => {
-      // Prioritas 1: Peserta yang sedang Share Screen
-      const aScreen = Boolean(a.isScreenShareEnabled);
-      const bScreen = Boolean(b.isScreenShareEnabled);
-      if (aScreen !== bScreen) {
-        return aScreen ? -1 : 1;
-      }
-
-      // Prioritas 2: Active Speaker (peserta yang sedang bersuara)
-      const aSpeaking = Boolean(a.isSpeaking);
-      const bSpeaking = Boolean(b.isSpeaking);
-      if (aSpeaking !== bSpeaking) {
-        return aSpeaking ? -1 : 1;
-      }
-
-      // Jika sama-sama berbicara atau diam, utamakan yang terakhir berbicara
-      const aLastSpoke = a.lastSpokeAt ? a.lastSpokeAt.getTime() : 0;
-      const bLastSpoke = b.lastSpokeAt ? b.lastSpokeAt.getTime() : 0;
-      if (aLastSpoke !== bLastSpoke) {
-        return bLastSpoke - aLastSpoke;
-      }
-
-      return String(a.identity).localeCompare(String(b.identity));
-    });
-
-    const items = [];
-
-    // Masukkan tile ScreenShare terlebih dahulu jika ada peserta yang sedang Share Screen
-    sortedParticipants.forEach((p) => {
-      const screenTrackRef = allTracks.find(
-        (t) =>
-          t.participant?.identity === p.identity &&
-          t.source === Track.Source.ScreenShare
-      );
-      if (screenTrackRef) {
-        items.push({
-          key: `${p.identity}-screenshare`,
-          participant: p,
-          trackRef: screenTrackRef,
-        });
-      }
-    });
-
-    // Selanjutnya masukkan tile Camera masing-masing peserta sesuai urutan prioritas
-    sortedParticipants.forEach((p) => {
-      const camTrackRef = allTracks.find(
-        (t) =>
-          t.participant?.identity === p.identity &&
-          t.source === Track.Source.Camera
-      );
-
-      if (camTrackRef) {
-        items.push({
-          key: `${p.identity}-camera`,
-          participant: p,
-          trackRef: camTrackRef,
-        });
-      } else {
-        items.push({
-          key: `${p.identity}-placeholder`,
-          participant: p,
-          trackRef: {
-            participant: p,
-            source: Track.Source.Camera,
-          },
-        });
-      }
-    });
-
-    return items;
-  }, [participants, allTracks]);
-
-  const totalPages = Math.max(1, Math.ceil(sortedGridItems.length / MAX_TILES_PER_PAGE));
-
-  useEffect(() => {
-    if (currentPage >= totalPages) {
-      setCurrentPage(Math.max(0, totalPages - 1));
-    }
-  }, [currentPage, totalPages]);
-
-  const visibleGridItems = useMemo(() => {
-    const startIndex = currentPage * MAX_TILES_PER_PAGE;
-    return sortedGridItems.slice(startIndex, startIndex + MAX_TILES_PER_PAGE);
-  }, [sortedGridItems, currentPage]);
-
-  /**
-   * ============================================================================
-   * DOKTRIN 4: FITUR UBAH NAMA DI TENGAH RAPAT
-   * Mengeksekusi `window.prompt` (dengan fallback modal jika iframe memblokir prompt)
-   * lalu memanggil `localParticipant.updateName(newName)` / `setName` & `setMetadata`
-   * ============================================================================
-   */
-  const executeParticipantRename = useCallback(
-    async (rawNewName) => {
-      const cleanNewName = String(rawNewName || '').trim();
-      if (!cleanNewName) return;
-
-      onUpdateParticipantName(cleanNewName);
-
-      if (!localParticipant) return;
-
-      const updatedMeta = JSON.stringify({
-        callsign: cleanNewName,
-        lat:
-          localGps?.available && typeof localGps.lat === 'number'
-            ? localGps.lat
-            : null,
-        lng:
-          localGps?.available && typeof localGps.lng === 'number'
-            ? localGps.lng
-            : null,
-        latLng: localGps?.latLngText || '',
-        location: localGps?.location || '',
-        updatedAt: Date.now(),
-      });
-
-      try {
-        if (typeof localParticipant.updateName === 'function') {
-          await localParticipant.updateName(cleanNewName);
-        } else if (typeof localParticipant.setName === 'function') {
-          await localParticipant.setName(cleanNewName);
-        }
-
-        if (typeof localParticipant.setMetadata === 'function') {
-          await localParticipant.setMetadata(updatedMeta);
-        }
-      } catch (err) {
-        console.warn('Gagal mengirim updateName ke server LiveKit:', err);
-      }
-    },
-    [localParticipant, localGps, onUpdateParticipantName]
-  );
-
-  const handlePromptChangeName = useCallback(() => {
-    try {
-      const prompted =
-        typeof window !== 'undefined' && typeof window.prompt === 'function'
-          ? window.prompt('Masukkan Callsign / Nama Personel Baru:', participantName)
-          : null;
-
-      if (prompted !== null && prompted.trim() !== '') {
-        executeParticipantRename(prompted);
-        return;
-      }
-
-      // Jika window.prompt diblokir oleh sandbox iframe (mengembalikan null seketika),
-      // tampilkan modal input taktis agar pengguna tetap bisa mengubah nama dengan mulus.
-      if (prompted === null) {
-        setShowRenameModal(true);
-      }
-    } catch {
-      setShowRenameModal(true);
-    }
-  }, [participantName, executeParticipantRename]);
-
-  /**
-   * ============================================================================
-   * DOKTRIN 5: SWITCH CAMERA (PINDAH KAMERA DEPAN / BELAKANG)
-   * Memanfaatkan fungsi bawaan video track (`restartTrack`) dan `room.switchActiveDevice`
-   * ============================================================================
-   */
-  const handleSwitchCamera = useCallback(async () => {
-    if (!room || isSwitchingCamera) return;
-    setIsSwitchingCamera(true);
-
-    try {
-      if (!isCameraEnabled && localParticipant) {
-        await localParticipant.setCameraEnabled(true);
-      }
-
-      const nextFacing = cameraFacingMode === 'user' ? 'environment' : 'user';
-      const camPub = localParticipant?.getTrackPublication(Track.Source.Camera);
-
-      // 1. Utamakan fungsi bawaan video track `restartTrack({ facingMode })`
-      if (camPub?.track && typeof camPub.track.restartTrack === 'function') {
-        try {
-          await camPub.track.restartTrack({ facingMode: nextFacing });
-          setCameraFacingMode(nextFacing);
-          return;
-        } catch {
-          // Lanjut ke enumerateDevices + switchActiveDevice jika browser membutuhkan deviceId eksplisit
-        }
-      }
-
-      // 2. Fallback enumerateDevices + room.switchActiveDevice('videoinput', targetDeviceId)
-      const allDevices = await navigator.mediaDevices.enumerateDevices();
-      const videoInputs = allDevices.filter((d) => d.kind === 'videoinput');
-
-      if (videoInputs.length > 1) {
-        const currentSettingsId =
-          camPub?.track?.mediaStreamTrack?.getSettings?.()?.deviceId || activeCameraId;
-        const currentIndex = videoInputs.findIndex(
-          (d) => d.deviceId === currentSettingsId
-        );
-        const nextIndex = (currentIndex + 1) % videoInputs.length;
-        const targetDevice = videoInputs[nextIndex];
-
-        if (targetDevice?.deviceId) {
-          await room.switchActiveDevice('videoinput', targetDevice.deviceId);
-          setActiveCameraId(targetDevice.deviceId);
-          setCameraFacingMode(nextFacing);
-        }
-      }
-    } catch (err) {
-      console.error('Gagal menukar kamera depan/belakang:', err);
-    } finally {
-      setIsSwitchingCamera(false);
-    }
-  }, [
-    room,
-    localParticipant,
-    isCameraEnabled,
-    cameraFacingMode,
-    activeCameraId,
-    isSwitchingCamera,
-  ]);
-
-  return (
-    <div className="flex flex-col h-full w-full overflow-hidden">
-      {/* Renderer Audio Seluruh Peserta */}
-      <RoomAudioRenderer />
-
-      {/* 1. HEADER ATAS */}
-      <LiveKitHeaderHUD
-        roomName={roomName}
-        participantName={participantName}
-        lowBandwidthMode={lowBandwidthMode}
-        localGps={localGps}
-        onOpenQrModal={onOpenQrModal}
-        recordingState={audioRecorder}
-        voiceState={voiceToText}
-      />
-
-      {/* 2. AREA TENGAH: SMART GRID 4 KOTAK (grid-cols-2 grid-rows-2) DENGAN PAGINATION */}
-      <div className="flex-1 min-h-0 w-full relative overflow-hidden bg-slate-900 p-1.5 sm:p-2.5">
-        <div className="tactical-smart-grid grid grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2.5 h-full w-full">
-          {visibleGridItems.map((item) => (
-            <CustomParticipantTile
-              key={item.key}
-              trackRef={item.trackRef}
-              participant={item.participant}
-              localGps={localGps}
-              localCallsign={participantName}
-            />
-          ))}
-        </div>
-
-        {/* TOMBOL PANAH TRANSPARAN PAGINATION (NEXT / PREV PAGE) JIKA PESERTA > 4 */}
-        {sortedGridItems.length > MAX_TILES_PER_PAGE && (
-          <>
-            <button
-              type="button"
-              onClick={() => setCurrentPage((prev) => Math.max(0, prev - 1))}
-              disabled={currentPage === 0}
-              className="absolute left-2 top-1/2 -translate-y-1/2 z-40 p-2 sm:p-3 rounded-full bg-slate-950/55 hover:bg-slate-900/80 disabled:opacity-25 backdrop-blur-sm border border-sky-300/45 text-sky-200 shadow-lg transition-all cursor-pointer disabled:cursor-not-allowed"
-              title="Halaman Peserta Sebelumnya (Prev Page)"
-            >
-              <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 text-cyan-300" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setCurrentPage((prev) => Math.min(totalPages - 1, prev + 1))
-              }
-              disabled={currentPage >= totalPages - 1}
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-40 p-2 sm:p-3 rounded-full bg-slate-950/55 hover:bg-slate-900/80 disabled:opacity-25 backdrop-blur-sm border border-sky-300/45 text-sky-200 shadow-lg transition-all cursor-pointer disabled:cursor-not-allowed"
-              title="Halaman Peserta Berikutnya (Next Page)"
-            >
-              <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 text-cyan-300" />
-            </button>
-
-            <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full bg-slate-950/65 backdrop-blur-sm border border-sky-300/40 text-[10px] font-mono font-bold text-cyan-300 tracking-wider uppercase">
-              HALAMAN {currentPage + 1} / {totalPages} ({sortedGridItems.length} TILE)
-            </div>
-          </>
-        )}
-
-        {/* Watermark Taktis di Belakang */}
-        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-3 overflow-hidden">
-          <div className="flex items-start justify-end">
-            <div className="text-[9px] sm:text-[10px] font-bold tracking-widest text-sky-300/75 uppercase drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-              CONFIDENTIAL - DISKOMLEKAU · {roomName}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center my-auto">
-            <div className="text-center opacity-10 select-none">
-              <p className="text-sm sm:text-xl md:text-2xl font-extrabold tracking-[0.28em] text-sky-300 uppercase">
-                CONFIDENTIAL - DISKOMLEKAU
-              </p>
-            </div>
-          </div>
-
-          <div />
-        </div>
-
-        <RealTimeChatOverlay
-          isOpen={isChatOpen}
-          onClose={() => setIsChatOpen(false)}
-          localCallsign={participantName}
-          onUnreadChange={setUnreadChatCount}
-        />
-
-        <RealTimeParticipantsModal
-          isOpen={showParticipantsModal}
-          onClose={() => setShowParticipantsModal(false)}
-          roomName={roomName}
-          localGps={localGps}
-          localCallsign={participantName}
-        />
-
-        <RenamePromptModal
-          isOpen={showRenameModal}
-          onClose={() => setShowRenameModal(false)}
-          currentName={participantName}
-          onConfirmRename={executeParticipantRename}
-        />
-
-        {/* MODAL HASIL REKAMAN AUDIO RAPAT (SIMPAN/UNDUH BERKAS AUDIO HEMAT UKURAN) */}
-        <AudioRecordingResultModal
-          isOpen={audioRecorder.showResultModal}
-          onClose={audioRecorder.dismissResultModal}
-          recordedData={audioRecorder.recordedData}
-        />
-
-        {/* MODAL PENANGANAN KENDALA REKAM AUDIO / IZIN MIKROFON DITOLAK */}
-        <AudioRecorderErrorModal
-          isOpen={Boolean(audioRecorder.recorderError)}
-          onClose={() => audioRecorder.setRecorderError(null)}
-          errorMessage={audioRecorder.recorderError}
-        />
-
-        {/* DRAWER / MODAL TRANSKRIPSI SUARA REAL-TIME (VOICE-TO-TEXT id-ID) */}
-        <VoiceToTextDrawer
-          isOpen={isTranscriptOpen}
-          onClose={() => setIsTranscriptOpen(false)}
-          voiceState={voiceToText}
-          roomName={roomName}
-        />
-      </div>
-
-      {/* 3. CUSTOM CONTROL BAR (DOKTRIN 1, 4, & 5 + REKAM VIDEO & VOICE-TO-TEXT) */}
-      <div className="shrink-0 bg-blue-950/95 border-t border-sky-300/35 px-2 py-2 sm:px-4 flex items-center justify-between gap-2 z-30">
-        <div className="hidden xl:flex items-center gap-2 text-xs text-sky-200 shrink-0">
-          <span className="px-2.5 py-1 rounded-md bg-slate-900/90 border border-sky-300/30">
-            ROOM: <strong className="text-sky-300">{roomName}</strong>
-          </span>
-        </div>
-
-        <div className="flex items-center justify-start sm:justify-center xl:justify-end gap-1.5 sm:gap-2 w-full xl:w-auto overflow-x-auto no-scrollbar">
-          {/* TOMBOL MIC ON/OFF */}
-          <TrackToggle
-            source={Track.Source.Microphone}
-            showIcon={true}
-            className="flex items-center justify-center gap-1 !px-2.5 !py-2 !rounded-lg !border !border-sky-300/45 !bg-slate-900 hover:!bg-slate-800 !text-sky-200 !text-[10px] sm:!text-xs !font-bold !tracking-wider !uppercase transition-all cursor-pointer shrink-0"
-          >
-            <span className="hidden md:inline">MIC</span>
-          </TrackToggle>
-
-          {/* TOMBOL KAMERA ON/OFF */}
-          <TrackToggle
-            source={Track.Source.Camera}
-            showIcon={true}
-            className="flex items-center justify-center gap-1 !px-2.5 !py-2 !rounded-lg !border !border-sky-300/45 !bg-slate-900 hover:!bg-slate-800 !text-sky-200 !text-[10px] sm:!text-xs !font-bold !tracking-wider !uppercase transition-all cursor-pointer shrink-0"
-          >
-            <span className="hidden md:inline">CAM</span>
-          </TrackToggle>
-
-          {/* DOKTRIN 5: SEMBUNYIKAN SHARE SCREEN DI MOBILE, TAMPILKAN HANYA DI DESKTOP */}
-          {!isMobileDevice && (
-            <TrackToggle
-              source={Track.Source.ScreenShare}
-              showIcon={true}
-              className="lk-custom-screenshare-toggle flex items-center justify-center gap-1.5 !px-2.5 !py-2 sm:!px-3 !rounded-lg !border !border-sky-300/45 !bg-slate-900 hover:!bg-slate-800 !text-sky-300 !text-[10px] sm:!text-xs !font-bold !tracking-wider !uppercase transition-all cursor-pointer shrink-0"
-            >
-              <span>SHARE SCREEN</span>
-            </TrackToggle>
-          )}
-
-          {/* DOKTRIN 5: TOMBOL SWITCH CAMERA (PINDAH KAMERA DEPAN / BELAKANG) */}
-          <button
-            type="button"
-            onClick={handleSwitchCamera}
-            disabled={isSwitchingCamera}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 rounded-lg border border-cyan-300/50 bg-slate-900 hover:bg-slate-800 text-cyan-300 text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer shrink-0 disabled:opacity-50"
-            title="Switch Camera (Pindah Kamera Depan / Belakang)"
-          >
-            <SwitchCamera
-              className={`w-4 h-4 shrink-0 ${isSwitchingCamera ? 'animate-spin' : ''}`}
-            />
-            <span>PINDAH KAMERA</span>
-          </button>
-
-          {/* TOMBOL REKAM AUDIO RAPAT (AUDIO ONLY - HEMAT UKURAN FILE: 28 KBPS OPUS) */}
-          <button
-            type="button"
-            onClick={
-              audioRecorder.isRecording
-                ? audioRecorder.stopRecording
-                : audioRecorder.startRecording
-            }
-            className={`flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 rounded-lg border text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer shrink-0 ${
-              audioRecorder.isRecording
-                ? 'bg-red-600 hover:bg-red-500 text-white border-red-400 shadow-[0_0_18px_rgba(239,68,68,0.7)] animate-pulse'
-                : 'bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-300 border-emerald-500/50'
-            }`}
-            title={
-              audioRecorder.isRecording
-                ? 'Hentikan Perekaman Audio & Simpan Berkas'
-                : 'Mulai Rekam Audio Rapat (Hemat Ukuran File, 28 kbps Opus, Audio Only)'
-            }
-          >
-            {audioRecorder.isRecording ? (
-              <>
-                <Square className="w-3.5 h-3.5 fill-current shrink-0" />
-                <span>STOP & SIMPAN ({audioRecorder.durationText} · {audioRecorder.estimatedSizeText})</span>
-              </>
-            ) : (
-              <>
-                <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>REKAM AUDIO</span>
-              </>
-            )}
-          </button>
-
-          {/* TOMBOL VOICE-TO-TEXT (TRANSKRIPSI UCAPAN id-ID) */}
-          <button
-            type="button"
-            onClick={() => setIsTranscriptOpen((prev) => !prev)}
-            className={`relative flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 rounded-lg border text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer shrink-0 ${
-              isTranscriptOpen || voiceToText.isListening
-                ? 'bg-cyan-400/25 text-cyan-200 border-cyan-300/70 shadow-[0_0_16px_rgba(34,211,238,0.4)]'
-                : 'bg-slate-900 hover:bg-slate-800 text-sky-200 border-sky-300/45'
-            }`}
-            title="Panel Voice-to-Text Transkripsi Percakapan Bahasa Indonesia (id-ID)"
-          >
-            <FileText className="w-4 h-4 text-cyan-300 shrink-0" />
-            <span>TRANSKRIP (VTT)</span>
-            {voiceToText.isListening && (
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-            )}
-            {voiceToText.transcriptList.length > 0 && !isTranscriptOpen && (
-              <span className="px-1.5 py-0.2 rounded-full bg-cyan-300 text-slate-950 text-[10px] font-extrabold">
-                {voiceToText.transcriptList.length}
-              </span>
-            )}
-          </button>
-
-          {/* DOKTRIN 4: TOMBOL UBAH SANDI/NAMA DI TENGAH RAPAT */}
-          <button
-            type="button"
-            onClick={handlePromptChangeName}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 rounded-lg border border-sky-300/55 bg-sky-400/15 hover:bg-sky-400/25 text-sky-200 text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer shrink-0"
-            title="Ubah Callsign / Nama Personel Secara Real-Time"
-          >
-            <Edit3 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-            <span>UBAH SANDI/NAMA</span>
-          </button>
-
-          {/* DOKTRIN 1: TOMBOL SHARE LINK VTC DI CONTROL BAR */}
-          <button
-            type="button"
-            onClick={onShareVtcLink}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 rounded-lg border border-cyan-300/55 bg-cyan-400/15 hover:bg-cyan-400/25 text-cyan-200 text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer shrink-0"
-            title="Bagikan Link Undangan VTC (Web Share API / Copy Clipboard)"
-          >
-            {shareLinkStatus ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-                <span>{shareLinkStatus}</span>
-              </>
-            ) : (
-              <>
-                <Share2 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-                <span>SHARE LINK VTC</span>
-              </>
-            )}
-          </button>
-
-          {/* TOMBOL CHAT REAL-TIME */}
-          <button
-            type="button"
-            onClick={() => setIsChatOpen((prev) => !prev)}
-            className={`relative flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 rounded-lg border text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-all cursor-pointer shrink-0 ${
-              isChatOpen
-                ? 'bg-sky-300 text-slate-950 border-sky-200 shadow-[0_0_16px_rgba(125,211,252,0.45)]'
-                : 'bg-slate-900 hover:bg-slate-800 text-sky-300 border-sky-300/45'
-            }`}
-            title="Buka Panel Chat Korespondensi Real-Time"
-          >
-            <MessageSquare className="w-4 h-4 shrink-0" />
-            <span>CHAT</span>
-            {unreadChatCount > 0 && !isChatOpen && (
-              <span className="px-1.5 py-0.2 rounded-full bg-cyan-300 text-slate-950 text-[10px] font-extrabold">
-                {unreadChatCount}
-              </span>
-            )}
-          </button>
-
-          {/* TOMBOL DAFTAR PERSONEL */}
-          <button
-            type="button"
-            onClick={() => setShowParticipantsModal(true)}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 rounded-lg border border-sky-300/40 bg-slate-900 hover:bg-slate-800 text-sky-200 text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer shrink-0"
-          >
-            <Users className="w-4 h-4 text-sky-300 shrink-0" />
-            <span>PERSONEL ({participants.length})</span>
-          </button>
-
-          {/* TOMBOL MODE HEMAT DATA */}
-          <button
-            type="button"
-            onClick={() => onToggleLowBandwidth(!lowBandwidthMode)}
-            className={`hidden sm:flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-bold tracking-wider uppercase transition-all cursor-pointer shrink-0 ${
-              lowBandwidthMode
-                ? 'bg-amber-400 text-slate-950 border-amber-200'
-                : 'bg-slate-900 hover:bg-slate-800 text-sky-200 border-sky-300/40'
-            }`}
-          >
-            {lowBandwidthMode ? (
-              <Zap className="w-4 h-4 shrink-0" />
-            ) : (
-              <ZapOff className="w-4 h-4 text-sky-300 shrink-0" />
-            )}
-            <span className="hidden md:inline">
-              {lowBandwidthMode ? 'VOICE-ONLY' : 'HEMAT DATA'}
-            </span>
-          </button>
-
-          {/* TOMBOL KELUAR RAPAT */}
-          <button
-            type="button"
-            onClick={onLeave}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-red-400/80 bg-red-600/90 hover:bg-red-500 text-white text-[10px] sm:text-xs font-bold tracking-wider uppercase transition-colors cursor-pointer shrink-0"
-          >
-            <PhoneOff className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">KELUAR</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * ============================================================================
- * KOMPONEN UTAMA APLIKASI (App.jsx)
+ * KOMPONEN UTAMA APLIKASI (APP.JSX)
  * ============================================================================
  */
 export default function App() {
-  const [appState, setAppState] = useState('LOBBY');
+  const [appState, setAppState] = useState('LOBBY'); // 'LOBBY' | 'IN_CALL'
+  const { theme, setTheme, themes } = useAppTheme();
 
-  // DOKTRIN 1: State default Callsign/NRP wajib "" (string kosong)
+  // State Formulir Rapat Ramah Awam (Cukup 3 Input Utama)
   const [participantName, setParticipantName] = useState(DEFAULT_CALLSIGN);
   const [roomName, setRoomName] = useState(DEFAULT_ROOM_NAME);
   const [sandi, setSandi] = useState(DEFAULT_SANDI);
+
+  // Menu Pengaturan Lanjutan & Keamanan (Collapsible)
+  const [showAdvancedSecurity, setShowAdvancedSecurity] = useState(false);
+  const [isEncryptionEnabled, setIsEncryptionEnabled] = useState(true);
   const [customServerUrl, setCustomServerUrl] = useState(
     import.meta.env.VITE_LIVEKIT_URL || ''
   );
-  const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
 
+  // LiveKit Connection
   const [token, setToken] = useState('');
   const [serverUrl, setServerUrl] = useState(import.meta.env.VITE_LIVEKIT_URL || '');
   const [isLoading, setIsLoading] = useState(false);
   const [isDeepLinkJoining, setIsDeepLinkJoining] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const [lowBandwidthMode, setLowBandwidthMode] = useState(false);
+  // Guard Refs untuk mencegah duplicate join / STATE_MISMATCH saat reconnect atau update GPS
+  const hasAutoJoinedRef = useRef(false);
+  const isJoiningRef = useRef(false);
+  const isManualLeaveRef = useRef(false);
+  const autoRejoinCountRef = useRef(0);
+  const autoRejoinTimerRef = useRef(null);
+  const latestCallParamsRef = useRef({ roomName: '', participantName: '', sandi: '' });
+
+  // Opsi Room & Connect yang stabil (memoized) agar LiveKitRoom tidak re-init saat render ulang
+  const livekitRoomOptions = useMemo(
+    () => ({
+      adaptiveStream: true,
+      dynacast: true,
+      stopLocalTrackOnUnpublish: true,
+      disconnectOnPageLeave: true,
+    }),
+    []
+  );
+
+  const livekitConnectOptions = useMemo(
+    () => ({
+      autoSubscribe: true,
+      maxRetries: 3,
+      websocketTimeout: 20000,
+      peerConnectionTimeout: 20000,
+    }),
+    []
+  );
+
+  // Modals
   const [showQrModal, setShowQrModal] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [showThemeModal, setShowThemeModal] = useState(false);
   const [shareLinkStatus, setShareLinkStatus] = useState('');
 
-  // Hook Geolocation GPS & Reverse Geocoding Nominatim OpenStreetMap
+  // Hook Geolocation
   const localGps = useTacticalGpsLocation();
+  const localGpsRef = useRef(localGps);
+  useEffect(() => {
+    localGpsRef.current = localGps;
+  }, [localGps]);
+
+  useEffect(() => {
+    return () => {
+      if (autoRejoinTimerRef.current) {
+        clearTimeout(autoRejoinTimerRef.current);
+        autoRejoinTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const cleanRoomParam = (roomName || DEFAULT_ROOM_NAME).trim();
   const cleanSandiParam = (sandi || DEFAULT_SANDI).trim();
@@ -2886,21 +3286,17 @@ export default function App() {
         )}&sandi=${encodeURIComponent(cleanSandiParam)}`
       : '';
 
-  const qrCodeImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+  const qrCodeImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
     deepLinkUrl
   )}`;
 
-  /**
-   * DOKTRIN 1: FUNGSI "SHARE LINK VTC" (DI LOBBY & DI CONTROL BAR IN_CALL)
-   * Menggunakan Web Share API (`navigator.share`) jika tersedia di HP,
-   * dengan fallback copy ke clipboard (`navigator.clipboard.writeText`) untuk Desktop.
-   */
+  // Bagikan Link Rapat
   const handleShareVtcLink = useCallback(async () => {
     if (!deepLinkUrl) return;
 
     const sharePayload = {
-      title: 'TACTICAL VIDCOMM DISKOMLEKAU',
-      text: `Undangan Rapat VTC Operasi — Room: ${cleanRoomParam} | Sandi: ${cleanSandiParam}`,
+      title: 'ZoomAU DISKOMLEKAU',
+      text: `Undangan Rapat ZoomAU — Room: ${cleanRoomParam} | Sandi: ${cleanSandiParam}`,
       url: deepLinkUrl,
     };
 
@@ -2911,8 +3307,6 @@ export default function App() {
         setTimeout(() => setShareLinkStatus(''), 2500);
         return;
       } catch (err) {
-        // Jika user membatalkan dialog share native, jangan paksa error;
-        // jika gagal karena lingkungan iframe/desktop, lanjut ke fallback clipboard.
         if (err?.name === 'AbortError') return;
       }
     }
@@ -2926,6 +3320,7 @@ export default function App() {
     }
   }, [deepLinkUrl, cleanRoomParam, cleanSandiParam]);
 
+  // Request Token & Masuk Ruang Rapat
   const requestTokenAndJoin = useCallback(
     async (targetRoom, targetCallsign, targetSandi) => {
       setErrorMsg('');
@@ -2934,59 +3329,131 @@ export default function App() {
       const finalSandi = String(targetSandi ?? '').trim();
 
       if (!finalCallsign) {
-        setErrorMsg('Callsign / NRP Personel wajib diisi sebelum bergabung.');
+        setErrorMsg('Silakan masukkan Nama Anda / Callsign sebelum bergabung.');
         return false;
       }
 
       if (!finalRoom) {
-        setErrorMsg('Nama Room / Operasi wajib diisi.');
+        setErrorMsg('Nama atau ID Room wajib diisi.');
         return false;
       }
 
       if (!finalSandi) {
-        setErrorMsg('Sandi Gabung operasi wajib diisi.');
+        setErrorMsg('Sandi Gabung rapat wajib diisi.');
         return false;
       }
 
+      if (isJoiningRef.current) {
+        return false;
+      }
+
+      const gps = localGpsRef.current;
       const initialMetadata = JSON.stringify({
         callsign: finalCallsign,
-        lat:
-          localGps?.available && typeof localGps.lat === 'number'
-            ? localGps.lat
-            : null,
-        lng:
-          localGps?.available && typeof localGps.lng === 'number'
-            ? localGps.lng
-            : null,
-        latLng: localGps?.latLngText || '',
-        location: localGps?.location || '',
+        lat: gps?.available && typeof gps.lat === 'number' ? gps.lat : null,
+        lng: gps?.available && typeof gps.lng === 'number' ? gps.lng : null,
+        latLng: gps?.latLngText || '',
+        location: gps?.location || '',
       });
 
+      isJoiningRef.current = true;
+      isManualLeaveRef.current = false;
+      latestCallParamsRef.current = {
+        roomName: finalRoom,
+        participantName: finalCallsign,
+        sandi: finalSandi,
+      };
       setIsLoading(true);
+      setErrorMsg('');
+
+      const endpoints = getLiveKitTokenEndpoints();
+      const payload = {
+        roomName: finalRoom,
+        participantName: finalCallsign,
+        displayName: finalCallsign,
+        metadata: initialMetadata,
+        sandi: finalSandi,
+        pwd: finalSandi,
+      };
+
+      let successData = null;
+      let lastErrorMessage = '';
+      let lastHttpStatus = 0;
+      let attemptedPrimaryUrl = `${API_BASE_URL}/api/livekit-token`;
+
+      for (let i = 0; i < endpoints.length; i++) {
+        const endpoint = endpoints[i];
+        const isRemote = endpoint.startsWith('http://') || endpoint.startsWith('https://');
+
+        try {
+          const fetchOptions = {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(payload),
+          };
+
+          if (isRemote) {
+            fetchOptions.mode = 'cors';
+            fetchOptions.credentials = 'omit';
+          }
+
+          const response = await fetch(endpoint, fetchOptions);
+          lastHttpStatus = response.status;
+
+          const contentType = response.headers.get('content-type') || '';
+          if (!contentType.includes('application/json')) {
+            // Jika bukan JSON (misal SPA rewrite 404/405 yang mengembalikan HTML), lewati ke fallback berikutnya
+            lastErrorMessage = `Respons dari ${endpoint} bukan format JSON (HTTP ${response.status}).`;
+            continue;
+          }
+
+          const data = await response.json();
+
+          if (response.ok && data?.token) {
+            successData = data;
+            break;
+          }
+
+          // Jika server dev lokal sandbox belum memiliki konfigurasi LIVEKIT_API_KEY, lewati ke endpoint Vercel
+          if (data?.missingCredentials && i < endpoints.length - 1) {
+            continue;
+          }
+
+          lastErrorMessage = data?.error
+            ? `${data.error} (HTTP ${response.status})`
+            : `Gagal mendapatkan token dari ${endpoint} (HTTP ${response.status})`;
+
+          // Jika sandi salah (HTTP 401), tidak perlu retry karena sandi tidak cocok
+          if (response.status === 401) {
+            break;
+          }
+        } catch (fetchErr) {
+          console.warn(`[LiveKit Token]: Gagal menghubungi ${endpoint}:`, fetchErr);
+          lastErrorMessage = fetchErr instanceof Error ? fetchErr.message : 'Koneksi backend gagal.';
+        }
+      }
+
       try {
-        const response = await fetch('/api/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            roomName: finalRoom,
-            participantName: finalCallsign,
-            displayName: finalCallsign,
-            metadata: initialMetadata,
-            sandi: finalSandi,
-            pwd: finalSandi,
-          }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(
-            data.error || 'Gagal mendapatkan token otentikasi dari endpoint /api/token.'
-          );
+        if (!successData || !successData.token) {
+          let finalErrorMsg = lastErrorMessage || 'Gagal menghubungi server token LiveKit.';
+          if (finalErrorMsg.includes('LIVEKIT_API_KEY') && API_BASE_URL) {
+            finalErrorMsg = `Gagal mengambil token dari ${attemptedPrimaryUrl}${
+              lastHttpStatus ? ` (HTTP ${lastHttpStatus})` : ''
+            }. Pastikan koneksi internet aktif.`;
+          } else if (!finalErrorMsg.includes('HTTP') && lastHttpStatus) {
+            finalErrorMsg = `${finalErrorMsg} (HTTP ${lastHttpStatus})`;
+          }
+          throw new Error(finalErrorMsg);
         }
 
         const resolvedWssUrl =
-          customServerUrl.trim() || data.serverUrl || import.meta.env.VITE_LIVEKIT_URL || '';
+          customServerUrl.trim() ||
+          successData.serverUrl ||
+          import.meta.env.VITE_LIVEKIT_URL ||
+          '';
 
         if (!resolvedWssUrl) {
           throw new Error(
@@ -2997,37 +3464,32 @@ export default function App() {
         setParticipantName(finalCallsign);
         setRoomName(finalRoom);
         setSandi(finalSandi);
-        setToken(data.token);
+        setToken(successData.token);
         setServerUrl(resolvedWssUrl);
         setAppState('IN_CALL');
         return true;
       } catch (err) {
-        setErrorMsg(err.message || 'Gagal menghubungi endpoint /api/token.');
+        setErrorMsg(err.message || 'Gagal menghubungi server token.');
         return false;
       } finally {
+        isJoiningRef.current = false;
         setIsLoading(false);
         setIsDeepLinkJoining(false);
       }
     },
-    [
-      customServerUrl,
-      localGps?.available,
-      localGps?.lat,
-      localGps?.lng,
-      localGps?.latLngText,
-      localGps?.location,
-    ]
+    [customServerUrl]
   );
 
-  // Deteksi Deep Link Join via URLSearchParams (?room=yes&sandi=yes)
+  // Auto-Join jika dibuka via Deep Link URL (?room=yes&sandi=yes) - hanya 1x per muatan halaman
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || hasAutoJoinedRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const roomFromUrl = params.get('room');
     const sandiFromUrl = params.get('sandi') || params.get('pwd');
     const callsignFromUrl = params.get('callsign');
 
     if (roomFromUrl && sandiFromUrl) {
+      hasAutoJoinedRef.current = true;
       const autoCallsign = callsignFromUrl
         ? callsignFromUrl.trim()
         : generateRandomCallsign();
@@ -3044,409 +3506,593 @@ export default function App() {
   const handleJoinSubmit = async (e) => {
     e.preventDefault();
     if (!participantName.trim()) return;
+    autoRejoinCountRef.current = 0;
     await requestTokenAndJoin(roomName, participantName, sandi);
   };
 
-  const handleLeaveCall = () => {
+  const handleLeaveCall = useCallback(() => {
+    isManualLeaveRef.current = true;
+    autoRejoinCountRef.current = 0;
+    if (autoRejoinTimerRef.current) {
+      clearTimeout(autoRejoinTimerRef.current);
+      autoRejoinTimerRef.current = null;
+    }
     setToken('');
     setAppState('LOBBY');
     if (typeof window !== 'undefined' && window.location.search) {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
-  };
+  }, []);
 
-  const handleCopyDeepLink = async () => {
-    if (!deepLinkUrl) return;
-    try {
-      await navigator.clipboard.writeText(deepLinkUrl);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      // Abaikan jika clipboard tidak diizinkan
+  const handleRoomConnected = useCallback(() => {
+    autoRejoinCountRef.current = 0;
+    isManualLeaveRef.current = false;
+    setErrorMsg('');
+  }, []);
+
+  const handleRoomDisconnected = useCallback(
+    (reason) => {
+      if (isManualLeaveRef.current || reason === DisconnectReason.CLIENT_INITIATED) {
+        handleLeaveCall();
+        return;
+      }
+
+      const isRecoverableSessionReset =
+        reason === DisconnectReason.STATE_MISMATCH ||
+        reason === DisconnectReason.SIGNAL_CLOSE ||
+        reason === DisconnectReason.CONNECTION_TIMEOUT;
+
+      if (isRecoverableSessionReset && autoRejoinCountRef.current < 1) {
+        const last = latestCallParamsRef.current;
+        if (last.roomName && last.participantName && last.sandi) {
+          autoRejoinCountRef.current += 1;
+          console.warn(
+            `[LiveKit] Sesi terputus (reason=${reason}). Melakukan sambung ulang bersih otomatis...`
+          );
+          setToken('');
+          setAppState('LOBBY');
+          setIsDeepLinkJoining(true);
+          if (autoRejoinTimerRef.current) {
+            clearTimeout(autoRejoinTimerRef.current);
+          }
+          autoRejoinTimerRef.current = setTimeout(() => {
+            requestTokenAndJoin(last.roomName, last.participantName, last.sandi);
+          }, 800);
+          return;
+        }
+      }
+
+      setToken('');
+      setAppState('LOBBY');
+
+      if (reason === DisconnectReason.DUPLICATE_IDENTITY) {
+        setErrorMsg(
+          'Nama/Callsign ini sedang digunakan di perangkat atau tab lain. Silakan gunakan Callsign berbeda.'
+        );
+      } else if (reason === DisconnectReason.STATE_MISMATCH) {
+        setErrorMsg(
+          'Sesi koneksi LiveKit tidak sinkron (STATE_MISMATCH). Silakan klik "GABUNG RAPAT" kembali.'
+        );
+      } else if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+        setErrorMsg('Anda dikeluarkan dari ruang rapat oleh host.');
+      } else if (
+        reason === DisconnectReason.ROOM_DELETED ||
+        reason === DisconnectReason.ROOM_CLOSED
+      ) {
+        setErrorMsg('Ruang rapat telah ditutup.');
+      } else if (reason === DisconnectReason.SERVER_SHUTDOWN) {
+        setErrorMsg('Server LiveKit sedang melakukan pemeliharaan. Silakan gabung kembali sesaat lagi.');
+      } else if (
+        reason === DisconnectReason.SIGNAL_CLOSE ||
+        reason === DisconnectReason.CONNECTION_TIMEOUT
+      ) {
+        setErrorMsg(
+          'Koneksi sinyal WebSocket ke LiveKit terputus. Periksa jaringan internet lalu gabung kembali.'
+        );
+      }
+    },
+    [handleLeaveCall, requestTokenAndJoin]
+  );
+
+  const handleRoomError = useCallback((err) => {
+    const errName = err?.name || '';
+    const errMsg = err?.message || '';
+    const isTransientSignalError =
+      errName === 'ConnectionError' &&
+      (errMsg.includes('signal stream') ||
+        errMsg.includes('leave request') ||
+        errMsg.includes('WebSocket') ||
+        errMsg.includes('STATE_MISMATCH') ||
+        err?.reasonName === 'WebSocket' ||
+        err?.reasonName === 'LeaveRequest');
+
+    if (isTransientSignalError) {
+      console.warn('[LiveKit Signal Notice]:', errMsg || errName);
+      return;
     }
-  };
+
+    console.warn('[LiveKit Room Warning]:', err);
+    setErrorMsg(errMsg || 'Koneksi ke server LiveKit mengalami gangguan.');
+  }, []);
 
   const isCallsignEmpty = !participantName.trim();
 
   return (
-    /* PEMBUNGKUS UTAMA: TEMA ELEGANT LIGHT BLUE & FULL SCREEN FIT TANPA SCROLLBAR */
     <div
-      className={`flex flex-col h-[100dvh] w-full overflow-hidden font-mono bg-slate-900 text-sky-300 select-none ${
-        lowBandwidthMode ? 'low-bandwidth-active' : ''
-      }`}
+      className="flex flex-col h-[100dvh] w-full overflow-hidden select-none transition-colors duration-200"
+      style={{
+        backgroundColor: 'var(--color-bg)',
+        color: 'var(--color-text)',
+      }}
     >
+      {/* ============================================================ */}
+      {/* 1. LOADING PROSES DEEP LINK */}
+      {/* ============================================================ */}
       {isDeepLinkJoining && appState === 'LOBBY' && (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 bg-blue-950 text-center">
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
           <div className="flex items-center gap-3 mb-4">
-            <TacticalRadarLogo className="w-14 h-14 animate-pulse" />
+            <ZoomAuLightningLogo className="w-14 h-14 animate-pulse" />
             <TniAuLogo className="w-14 h-14 animate-pulse" />
           </div>
-          <h2 className="text-base sm:text-xl font-bold text-sky-300 tracking-wider uppercase">
-            MEMPROSES DEEP LINK UNDANGAN...
+          <h2 className="text-base sm:text-xl font-bold uppercase tracking-wider">
+            MEMPROSES TAUTAN RAPAT...
           </h2>
-          <p className="text-xs sm:text-sm text-cyan-300 mt-1">
-            ROOM: {roomName} · CALLSIGN: {participantName}
-          </p>
-          <p className="text-xs text-slate-400 mt-3 max-w-sm">
-            Menghubungi endpoint /api/token dan menginisialisasi kanal enkripsi LiveKit WebRTC...
+          <p className="text-xs sm:text-sm opacity-80 mt-1 font-mono">
+            ROOM: {roomName} · {participantName}
           </p>
         </div>
       )}
 
+      {/* ============================================================ */}
+      {/* 2. LOBBY (HALAMAN AWAL ZOOMAU: RINGKAS, RAMAH AWAM & BERSIH) */}
+      {/* ============================================================ */}
       {!isDeepLinkJoining && appState === 'LOBBY' && (
         <>
-          <header className="shrink-0 bg-blue-950/95 border-b border-sky-300/30 px-4 py-2.5 sm:px-6 flex items-center justify-between gap-2">
+          {/* Top Header Lobby */}
+          <header
+            className="shrink-0 border-b px-4 py-3 sm:px-6 flex items-center justify-between gap-3 shadow-xs"
+            style={{
+              backgroundColor: 'var(--color-bar-bg)',
+              borderColor: 'var(--color-bar-border)',
+            }}
+          >
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-              <TacticalRadarLogo className="w-9 h-9 shrink-0" />
+              <ZoomAuLightningLogo className="w-9 h-9 sm:w-10 sm:h-10 shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="text-xs sm:text-base md:text-lg font-bold tracking-wider text-sky-300 truncate">
-                    TACTICAL VIDCOMM DISKOMLEKAU
+                  <h1 className="text-sm sm:text-base font-extrabold tracking-tight truncate">
+                    ZoomAU
                   </h1>
-                  <TniAuLogo className="w-9 h-9 shrink-0" />
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0"
+                    style={{
+                      backgroundColor: 'var(--color-badge-bg)',
+                      color: 'var(--color-badge-text)',
+                    }}
+                  >
+                    DISKOMLEKAU
+                  </span>
                 </div>
-                <p className="text-[10px] sm:text-xs text-blue-400 tracking-widest truncate">
-                  SECURE COMMAND & COORDINATION TELECONFERENCE
+                <p className="text-[10px] sm:text-xs opacity-75 truncate">
+                  Video Teleconference Komando & Operasi
                 </p>
               </div>
             </div>
 
+            {/* Quick Actions Header */}
             <div className="flex items-center gap-2 shrink-0">
+              {/* Tombol Pemilih 4 Tema */}
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(true)}
+                className="px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
+                style={{
+                  backgroundColor: 'var(--color-surface)',
+                  borderColor: 'var(--color-border)',
+                  color: 'var(--color-text)',
+                }}
+                title="Pilih 4 Tema Tampilan Instan"
+              >
+                <Palette className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                <span className="hidden sm:inline">Tema:</span>
+                <span className="capitalize">{THEMES.find((t) => t.id === theme)?.badge || 'Tema'}</span>
+              </button>
+
               <PWAInstallButton />
 
               <button
                 type="button"
                 onClick={handleShareVtcLink}
-                className="px-3 py-1.5 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 border border-cyan-300/50 text-cyan-200 text-xs font-bold tracking-wider uppercase flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                title="Share Link VTC (Web Share API / Salin Clipboard)"
+                className="px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold uppercase flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
+                style={{
+                  backgroundColor: 'var(--color-surface)',
+                  borderColor: 'var(--color-border)',
+                  color: 'var(--color-text)',
+                }}
+                title="Bagikan Tautan Undangan Rapat"
               >
                 {shareLinkStatus ? (
                   <>
-                    <Check className="w-4 h-4 text-cyan-300" />
+                    <Check className="w-4 h-4 text-emerald-500" />
                     <span>{shareLinkStatus}</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-4 h-4 text-cyan-300" />
-                    <span className="hidden sm:inline">SHARE LINK VTC</span>
+                    <Share2 className="w-4 h-4" />
+                    <span className="hidden md:inline">BAGIKAN</span>
                   </>
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowQrModal(true)}
-                className="px-3 py-1.5 rounded-lg bg-sky-400/15 hover:bg-sky-400/25 border border-sky-300/50 text-sky-300 text-xs font-bold tracking-wider uppercase flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              >
-                <QrCode className="w-4 h-4 text-cyan-300" />
-                <span className="hidden md:inline">QR UNDANGAN</span>
               </button>
             </div>
           </header>
 
-          <main className="flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6 overflow-y-auto relative bg-gradient-to-b from-slate-900 via-blue-950/90 to-slate-900">
-            <div
-              className="absolute inset-0 pointer-events-none opacity-15"
-              style={{
-                backgroundImage:
-                  'linear-gradient(to right, rgba(125,211,252,0.2) 1px, transparent 1px), linear-gradient(to bottom, rgba(125,211,252,0.2) 1px, transparent 1px)',
-                backgroundSize: '32px 32px',
-              }}
-            />
-
-            <div className="relative z-10 w-full max-w-lg bg-slate-900/95 border border-sky-300/40 rounded-2xl p-5 sm:p-6 shadow-[0_0_40px_rgba(56,189,248,0.18)]">
-              <div className="flex items-center justify-between border-b border-sky-300/25 pb-3.5 mb-4">
-                <div>
-                  <span className="text-[10px] sm:text-[11px] uppercase tracking-widest text-cyan-300 font-bold flex items-center gap-1.5">
-                    <Shield className="w-3.5 h-3.5 text-sky-300" />
-                    OTENTIKASI JARINGAN KOMANDO
-                  </span>
-                  <h2 className="text-base sm:text-xl font-bold text-sky-300 tracking-wide mt-0.5">
-                    TERMINAL VIDCOMM OPERASI
-                  </h2>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Radio className="w-6 h-6 text-blue-400 shrink-0" />
-                </div>
-              </div>
-
-              {/* Panel Status Telemetri GPS Personel */}
-              <div className="mb-3.5 px-3.5 py-2.5 rounded-xl bg-blue-950/80 border border-sky-300/35 flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-cyan-300 shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                      OVERLAY HUD TAKTIS (GPS & LOKASI)
-                    </span>
-                    <span className="text-[10px] text-cyan-300 font-semibold">
-                      {localGps.available ? 'GPS AKTIF' : localGps.status}
-                    </span>
-                  </div>
-                  {localGps.available && localGps.latLngText ? (
-                    <div className="mt-1 space-y-0.5">
-                      <p className="font-mono font-bold text-cyan-300 text-xs">
-                        {localGps.latLngText}
-                      </p>
-                      <p className="text-[11px] text-sky-200">
-                        {localGps.location || 'Mendeteksi Kecamatan/Kota via Nominatim...'}
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Format HUD Video: CALLSIGN | LAT,LNG | NAMA LOKASI
+          {/* Main Card Lobby (Ramah Awam) */}
+          <main className="flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6 overflow-y-auto relative">
+            <div className="w-full max-w-md my-auto flex flex-col gap-4">
+              <div
+                className="w-full rounded-2xl border p-5 sm:p-7 shadow-2xl space-y-4"
+                style={{
+                  backgroundColor: 'var(--color-surface)',
+                  borderColor: 'var(--color-border)',
+                }}
+              >
+                {/* Brand Title In Card */}
+                <div className="flex items-center gap-3 border-b pb-3.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                  <ZoomAuLightningLogo className="w-11 h-11 shrink-0" />
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold tracking-tight">
+                      Gabung Rapat
+                    </h2>
+                    <p className="text-xs opacity-75">
+                      Masukkan ID Rapat dan Nama Anda untuk bergabung
                     </p>
-                  )}
-                </div>
-              </div>
-
-              <form onSubmit={handleJoinSubmit} className="space-y-3.5">
-                {/* DOKTRIN 1: CALLSIGN KOSONG DI AWAL */}
-                <div>
-                  <label
-                    htmlFor="callsign-input"
-                    className="block text-xs font-bold uppercase tracking-wider text-sky-300 mb-1 flex items-center justify-between"
-                  >
-                    <span>CALLSIGN / NRP PERSONEL</span>
-                    {isCallsignEmpty && (
-                      <span className="text-[10px] text-amber-300 font-semibold">
-                        * WAJIB DIISI
-                      </span>
-                    )}
-                  </label>
-                  <input
-                    id="callsign-input"
-                    type="text"
-                    required
-                    value={participantName}
-                    onChange={(e) => setParticipantName(e.target.value)}
-                    autoComplete="off"
-                    className="w-full px-3.5 py-2.5 text-sm font-bold tracking-wider bg-blue-950/80 border border-sky-300/45 rounded-lg text-sky-200 focus:outline-none focus:border-cyan-300"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="room-input"
-                      className="block text-xs font-bold uppercase tracking-wider text-sky-300 mb-1"
-                    >
-                      NAMA ROOM / OPERASI
-                    </label>
-                    <input
-                      id="room-input"
-                      type="text"
-                      required
-                      value={roomName}
-                      onChange={(e) => setRoomName(e.target.value)}
-                      autoComplete="off"
-                      className="w-full px-3.5 py-2.5 text-sm font-bold tracking-wider bg-blue-950/80 border border-sky-300/45 rounded-lg text-cyan-300 focus:outline-none focus:border-cyan-300"
-                    />
                   </div>
+                </div>
 
+                {/* FORM UTAMA: 3 KOLOM / INPUT RINGKAS (ID ROOM, NAMA, GABUNG) */}
+                <form onSubmit={handleJoinSubmit} className="space-y-3.5">
+                  {/* 1. ROOM ID */}
                   <div>
                     <label
-                      htmlFor="sandi-input"
-                      className="block text-xs font-bold uppercase tracking-wider text-sky-300 mb-1 flex items-center justify-between"
+                      htmlFor="room-id-input"
+                      className="block text-xs font-bold uppercase tracking-wider mb-1 opacity-80"
                     >
-                      <span>SANDI GABUNG</span>
-                      <span className="text-[10px] text-cyan-300">DEFAULT: yes</span>
+                      ID Rapat (Room ID)
                     </label>
                     <div className="relative">
-                      <KeyRound className="w-4 h-4 text-sky-300/70 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
-                        id="sandi-input"
+                        id="room-id-input"
                         type="text"
                         required
-                        value={sandi}
-                        onChange={(e) => setSandi(e.target.value)}
-                        autoComplete="off"
-                        className="w-full pl-9 pr-3.5 py-2.5 text-sm font-bold tracking-wider bg-blue-950/80 border border-sky-300/45 rounded-lg text-sky-200 focus:outline-none focus:border-cyan-300"
+                        value={roomName}
+                        onChange={(e) => setRoomName(e.target.value)}
+                        placeholder="Contoh: yes"
+                        className="w-full px-3.5 py-2.5 text-sm font-semibold rounded-xl border focus:outline-none focus:ring-2"
+                        style={{
+                          backgroundColor: 'var(--color-input-bg)',
+                          borderColor: 'var(--color-input-border)',
+                          color: 'var(--color-input-text)',
+                        }}
                       />
                     </div>
                   </div>
-                </div>
 
-                <div className="flex items-center justify-between pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvancedConfig(!showAdvancedConfig)}
-                    className="text-[11px] text-blue-400 hover:text-sky-300 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span>
-                      {showAdvancedConfig
-                        ? 'Sembunyikan Server LiveKit'
-                        : 'Konfigurasi WSS LiveKit'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setLowBandwidthMode(!lowBandwidthMode)}
-                    className={`text-[10px] px-2.5 py-1 rounded border font-bold tracking-wider uppercase cursor-pointer ${
-                      lowBandwidthMode
-                        ? 'bg-amber-400/20 border-amber-300 text-amber-300'
-                        : 'bg-blue-950/70 border-sky-300/30 text-sky-300 hover:border-cyan-300'
-                    }`}
-                  >
-                    {lowBandwidthMode ? '✓ VOICE-ONLY AKTIF' : 'MODE VIDEO PENUH'}
-                  </button>
-                </div>
-
-                {showAdvancedConfig && (
+                  {/* 2. CALLSIGN / NAMA ANDA */}
                   <div>
-                    <input
-                      type="text"
-                      value={customServerUrl}
-                      onChange={(e) => setCustomServerUrl(e.target.value)}
-                      placeholder="wss://proyek-anda.livekit.cloud"
-                      className="w-full px-3 py-2 text-xs bg-blue-950/90 border border-sky-300/40 rounded-lg text-sky-200 placeholder-slate-500 focus:outline-none focus:border-cyan-300"
-                    />
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="callsign-input"
+                        className="block text-xs font-bold uppercase tracking-wider opacity-80"
+                      >
+                        Nama Anda / Callsign
+                      </label>
+                      {isCallsignEmpty && (
+                        <span className="text-[10px] text-amber-500 font-bold">
+                          * Wajib diisi
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="callsign-input"
+                        type="text"
+                        required
+                        autoFocus
+                        value={participantName}
+                        onChange={(e) => setParticipantName(e.target.value)}
+                        placeholder="Contoh: Letda Budi / Tamu"
+                        autoComplete="name"
+                        className="w-full px-3.5 py-2.5 text-sm font-semibold rounded-xl border focus:outline-none focus:ring-2"
+                        style={{
+                          backgroundColor: 'var(--color-input-bg)',
+                          borderColor: 'var(--color-input-border)',
+                          color: 'var(--color-input-text)',
+                        }}
+                      />
+                    </div>
                   </div>
-                )}
 
-                {errorMsg && (
-                  <div className="p-3 rounded-lg bg-red-950/80 border border-red-400/60 text-red-200 text-xs flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
-
-                {/* DOKTRIN 1: TOMBOL "GABUNG RAPAT" DISABLED JIKA CALLSIGN KOSONG & TOMBOL "SHARE LINK VTC" */}
-                <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* 3. TOMBOL UTAMA "GABUNG RAPAT" */}
                   <button
                     type="submit"
                     disabled={isLoading || isCallsignEmpty}
-                    className="w-full py-3 px-4 rounded-xl font-bold text-xs tracking-wider uppercase bg-sky-400 hover:bg-sky-300 text-slate-950 border border-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.3)] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none"
+                    className="w-full h-12 rounded-xl font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed"
+                    style={{
+                      backgroundColor: 'var(--color-accent)',
+                      color: 'var(--color-accent-text)',
+                    }}
                   >
-                    {isLoading ? 'MENGHUBUNGKAN...' : 'GABUNG RAPAT'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleShareVtcLink}
-                    className="w-full py-3 px-4 rounded-xl font-bold text-xs tracking-wider uppercase bg-blue-950 hover:bg-blue-900 text-cyan-300 border border-cyan-300/60 flex items-center justify-center gap-2 transition-all cursor-pointer"
-                  >
-                    {shareLinkStatus ? (
+                    {isLoading ? (
                       <>
-                        <Check className="w-4 h-4 text-cyan-300 shrink-0" />
-                        <span>{shareLinkStatus}</span>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>MENGHUBUNGKAN...</span>
                       </>
                     ) : (
                       <>
-                        <Share2 className="w-4 h-4 text-cyan-300 shrink-0" />
-                        <span>SHARE LINK VTC</span>
+                        <Video className="w-4 h-4" />
+                        <span>GABUNG RAPAT</span>
                       </>
                     )}
                   </button>
-                </div>
-              </form>
 
-              <div className="mt-4 pt-3 border-t border-sky-300/20 flex items-center justify-between text-[10px] sm:text-[11px] text-blue-400">
-                <span className="inline-flex items-center gap-1.5 text-sky-300 font-semibold">
-                  <Lock className="w-3.5 h-3.5 text-cyan-300" />
-                  SMART GRID 2X2 · GPS TELEMETRY HUD
-                </span>
-                <span>DISKOMLEKAU · TNI AU</span>
+                  {errorMsg && (
+                    <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-500 text-xs flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{errorMsg}</span>
+                    </div>
+                  )}
+
+                  {/* ============================================================ */}
+                  {/* PENGATURAN LANJUTAN & KEAMANAN (COLLAPSIBLE / TERSEMBUNYI)   */}
+                  {/* ============================================================ */}
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedSecurity((prev) => !prev)}
+                      className="w-full py-2 px-3 rounded-xl border flex items-center justify-between text-xs font-bold transition hover:opacity-85 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--color-surface-subtle)',
+                        borderColor: 'var(--color-border-subtle)',
+                        color: 'var(--color-text)',
+                      }}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Shield className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                        <span>Pengaturan Lanjutan & Keamanan</span>
+                      </span>
+                      {showAdvancedSecurity ? (
+                        <ChevronUp className="w-4 h-4 opacity-75" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 opacity-75" />
+                      )}
+                    </button>
+
+                    {showAdvancedSecurity && (
+                      <div
+                        className="mt-2.5 p-3 rounded-xl border space-y-3 text-xs"
+                        style={{
+                          backgroundColor: 'var(--color-surface-subtle)',
+                          borderColor: 'var(--color-border-subtle)',
+                        }}
+                      >
+                        {/* Sandi Rapat */}
+                        <div>
+                          <label
+                            htmlFor="sandi-input"
+                            className="block text-[11px] font-bold uppercase mb-1 opacity-80"
+                          >
+                            Sandi Rapat (Security Password)
+                          </label>
+                          <input
+                            id="sandi-input"
+                            type="text"
+                            value={sandi}
+                            onChange={(e) => setSandi(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs rounded-lg border focus:outline-none"
+                            style={{
+                              backgroundColor: 'var(--color-input-bg)',
+                              borderColor: 'var(--color-input-border)',
+                              color: 'var(--color-input-text)',
+                            }}
+                          />
+                        </div>
+
+                        {/* Enkripsi AES-256-GCM Opsional */}
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                          <div>
+                            <p className="font-bold text-[11px]">Enkripsi AES-256-GCM</p>
+                            <p className="text-[10px] opacity-75">DTLS-SRTP 256-bit Opsional (Data & File Transfer)</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIsEncryptionEnabled(!isEncryptionEnabled)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition ${
+                              isEncryptionEnabled
+                                ? 'bg-emerald-500 text-white shadow-xs'
+                                : 'border opacity-60'
+                            }`}
+                          >
+                            {isEncryptionEnabled ? 'AKTIF' : 'NONAKTIF'}
+                          </button>
+                        </div>
+
+                        {/* Status GPS Telemetri */}
+                        <div className="flex items-start gap-2 pt-1 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                          <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--color-accent)' }} />
+                          <div className="min-w-0 flex-1 text-[10px]">
+                            <div className="flex items-center justify-between font-bold">
+                              <span>HUD Telemetri GPS:</span>
+                              <span style={{ color: localGps.available ? 'var(--color-accent)' : undefined }}>
+                                {localGps.available ? 'AKTIF' : localGps.status}
+                              </span>
+                            </div>
+                            {localGps.latLngText && (
+                              <p className="font-mono mt-0.5 truncate">{localGps.latLngText} ({localGps.location || 'Lokasi terdeteksi'})</p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Server URL Kustom */}
+                        <div className="pt-1 border-t" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                          <label
+                            htmlFor="server-url-input"
+                            className="block text-[10px] font-bold uppercase mb-1 opacity-80"
+                          >
+                            Server LiveKit WSS (Opsional)
+                          </label>
+                          <input
+                            id="server-url-input"
+                            type="text"
+                            value={customServerUrl}
+                            onChange={(e) => setCustomServerUrl(e.target.value)}
+                            placeholder="wss://proyek-anda.livekit.cloud"
+                            className="w-full px-2.5 py-1.5 text-[11px] rounded-lg border focus:outline-none"
+                            style={{
+                              backgroundColor: 'var(--color-input-bg)',
+                              borderColor: 'var(--color-input-border)',
+                              color: 'var(--color-input-text)',
+                            }}
+                          />
+                        </div>
+
+                        {/* Info Backend Vercel LiveKit Token */}
+                        <div className="pt-2 border-t text-[10px] space-y-1" style={{ borderColor: 'var(--color-border-subtle)' }}>
+                          <div className="flex items-center justify-between font-bold">
+                            <span className="flex items-center gap-1 opacity-80">
+                              <Radio className="w-3 h-3" style={{ color: 'var(--color-accent)' }} />
+                              <span>Backend Token LiveKit:</span>
+                            </span>
+                            <span className="font-mono text-[9px] px-1.5 py-0.5 rounded-md font-semibold" style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-accent)' }}>
+                              Vercel Production
+                            </span>
+                          </div>
+                          <p className="opacity-75 font-mono text-[9.5px] truncate">
+                            {API_BASE_URL}/api/livekit-token
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </form>
+
+                {/* Quick Info Footer */}
+                <div
+                  className="pt-3 border-t flex items-center justify-between text-[11px] opacity-75"
+                  style={{ borderColor: 'var(--color-border-subtle)' }}
+                >
+                  <span className="flex items-center gap-1 font-semibold">
+                    <Lock className="w-3 h-3" />
+                    <span>WSS TLS 1.3 · SRTP</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowQrModal(true)}
+                    className="flex items-center gap-1 font-semibold hover:underline cursor-pointer"
+                  >
+                    <QrCode className="w-3 h-3" />
+                    <span>Scan QR Rapat</span>
+                  </button>
+                </div>
               </div>
+
+              {/* Banner Pasang APK */}
+              <PWAInstallBanner />
             </div>
           </main>
         </>
       )}
 
+      {/* ============================================================ */}
+      {/* 3. RUANG RAPAT AKTIF (<LiveKitRoom> DENGAN VIDEO LANGSUNG AKTIF) */}
+      {/* ============================================================ */}
       {appState === 'IN_CALL' && token && serverUrl && (
         <LiveKitRoom
-          video={!lowBandwidthMode}
+          video={true} // Video langsung aktif otomatis saat masuk room
           audio={true}
           token={token}
           serverUrl={serverUrl}
           connect={true}
+          options={livekitRoomOptions}
+          connectOptions={livekitConnectOptions}
           data-lk-theme="default"
-          onDisconnected={handleLeaveCall}
-          onError={(err) => {
-            console.error('[LiveKit Room Error]:', err);
-            setErrorMsg(err?.message || 'Koneksi ke server LiveKit terputus.');
-          }}
+          onConnected={handleRoomConnected}
+          onDisconnected={handleRoomDisconnected}
+          onError={handleRoomError}
           className="!h-full !w-full !overflow-hidden flex flex-col"
         >
           <InCallWorkspace
             roomName={roomName}
             participantName={participantName}
             onUpdateParticipantName={setParticipantName}
-            lowBandwidthMode={lowBandwidthMode}
             localGps={localGps}
-            onToggleLowBandwidth={setLowBandwidthMode}
             onLeave={handleLeaveCall}
             onOpenQrModal={() => setShowQrModal(true)}
-            onShareVtcLink={handleShareVtcLink}
-            shareLinkStatus={shareLinkStatus}
+            onOpenThemeModal={() => setShowThemeModal(true)}
           />
         </LiveKitRoom>
       )}
 
+      {/* MODAL PILIH 4 TEMA INSTAN */}
+      <ThemeSelectorModal
+        isOpen={showThemeModal}
+        onClose={() => setShowThemeModal(false)}
+        currentTheme={theme}
+        onSelectTheme={setTheme}
+      />
+
+      {/* MODAL QR CODE UNDANGAN DEEP LINK */}
       {showQrModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-slate-900 border border-sky-300/50 rounded-2xl p-5 shadow-[0_0_45px_rgba(56,189,248,0.25)] flex flex-col items-center text-center gap-3.5">
-            <div className="w-full flex items-center justify-between border-b border-sky-300/25 pb-2.5">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            className="w-full max-w-sm rounded-2xl p-5 border shadow-2xl flex flex-col items-center text-center gap-3.5"
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              borderColor: 'var(--color-border)',
+              color: 'var(--color-text)',
+            }}
+          >
+            <div className="w-full flex items-center justify-between border-b pb-2.5" style={{ borderColor: 'var(--color-border-subtle)' }}>
               <div className="text-left">
-                <h3 className="text-xs sm:text-sm font-bold text-sky-300 tracking-wider uppercase">
-                  QR UNDANGAN RAPAT (DEEP LINK)
+                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+                  QR UNDANGAN RAPAT
                 </h3>
-                <p className="text-[10px] text-cyan-300">
-                  SCAN DENGAN KAMERA HP · AUTO-JOIN TANPA APK
+                <p className="text-[10px] opacity-75">
+                  Scan dengan kamera HP untuk langsung bergabung
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowQrModal(false)}
-                className="p-1.5 rounded-lg bg-blue-950 border border-sky-300/30 text-sky-300 hover:bg-slate-800 cursor-pointer"
+                className="p-1 rounded-lg border hover:opacity-80 cursor-pointer"
+                style={{ borderColor: 'var(--color-border-subtle)' }}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-white border-4 border-sky-300 shadow-lg flex items-center justify-center">
+            <div className="p-3 bg-white rounded-2xl shadow-inner border border-slate-200">
               <img
                 src={qrCodeImageUrl}
-                alt={`QR Undangan Room ${cleanRoomParam}`}
-                width={200}
-                height={200}
-                referrerPolicy="no-referrer"
-                className="w-[200px] h-[200px] object-contain"
+                alt="QR Code Undangan Rapat"
+                className="w-48 h-48 rounded-xl object-contain"
               />
             </div>
 
-            <div className="w-full p-3 rounded-xl bg-blue-950/90 border border-sky-300/35 text-xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-blue-400">ROOM OPERASI:</span>
-                <span className="text-sky-300 font-bold">{cleanRoomParam}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-blue-400">SANDI GABUNG:</span>
-                <span className="text-cyan-300 font-bold">{cleanSandiParam}</span>
-              </div>
-            </div>
-
-            <div className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-sky-300/30 text-[10px] text-sky-300 break-all">
-              {deepLinkUrl}
-            </div>
+            <p className="text-xs font-mono break-all opacity-80 px-2 py-1 rounded-lg border w-full text-center" style={{ backgroundColor: 'var(--color-surface-subtle)', borderColor: 'var(--color-border-subtle)' }}>
+              Room: {cleanRoomParam}
+            </p>
 
             <button
               type="button"
-              onClick={handleCopyDeepLink}
-              className="w-full py-2.5 px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              onClick={handleShareVtcLink}
+              className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-md transition active:scale-95"
+              style={{
+                backgroundColor: 'var(--color-accent)',
+                color: 'var(--color-accent-text)',
+              }}
             >
-              {copiedLink ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>LINK UNDANGAN TERSALIN</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  <span>SALIN LINK UNDANGAN</span>
-                </>
-              )}
+              <Share2 className="w-4 h-4" />
+              <span>BAGIKAN LINK RAPAT</span>
             </button>
           </div>
         </div>
