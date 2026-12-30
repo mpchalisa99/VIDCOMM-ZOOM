@@ -1555,24 +1555,18 @@ function SettingsSheetModal({
               {onShareApp && (
                 <button
                   type="button"
-                  onClick={onShareApp}
+                  onClick={() => {
+                    onClose();
+                    onShareApp();
+                  }}
                   className="py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-xs active:scale-98"
                   style={{
                     backgroundColor: 'var(--color-accent)',
                     color: 'var(--color-accent-text)',
                   }}
                 >
-                  {shareLinkStatus ? (
-                    <>
-                      <Check className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{shareLinkStatus}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Share2 className="w-4 h-4 shrink-0" />
-                      <span>Bagikan Aplikasi</span>
-                    </>
-                  )}
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>Bagikan Aplikasi</span>
                 </button>
               )}
               {inCall && onOpenQrModal && (
@@ -1612,6 +1606,205 @@ function SettingsSheetModal({
             }}
           >
             Selesai
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Komponen Modal / Bottom-Sheet Bagikan Tautan Langsung (WhatsApp, Telegram, SMS, Salin Link)
+ * Tidak bergantung pada navigator.share() sehingga 100% jalan di Android WebView APK & PC.
+ */
+function ShareSheetModal({
+  isOpen,
+  onClose,
+  channelName,
+  linkRapat,
+  onCopySuccess,
+}) {
+  const [copiedLocal, setCopiedLocal] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) setCopiedLocal(false);
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const namaChannel = (channelName || 'ALPHA').toUpperCase();
+  const safeLink = linkRapat || API_BASE_URL;
+  const teksPesan = `Silakan bergabung ke rapat ZoomAU (Channel: ${namaChannel}).`;
+  const pesanLengkap = `${teksPesan} Klik tautan: ${safeLink}`;
+
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(pesanLengkap)}`;
+  const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(safeLink)}&text=${encodeURIComponent(teksPesan)}`;
+  const smsHref = `sms:?body=${encodeURIComponent(pesanLengkap)}`;
+
+  const handleCopy = async () => {
+    const ok = await copyTextWithFallback(pesanLengkap);
+    if (ok) {
+      setCopiedLocal(true);
+      if (onCopySuccess) onCopySuccess('Link disalin!');
+      setTimeout(() => setCopiedLocal(false), 2600);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[55] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border flex flex-col overflow-hidden text-left"
+        style={{
+          backgroundColor: 'var(--color-surface)',
+          borderColor: 'var(--color-border)',
+          color: 'var(--color-text)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        }}
+      >
+        {/* Drag Handle (Mobile Bottom Sheet) */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+          <div
+            className="w-10 h-1 rounded-full opacity-40"
+            style={{ backgroundColor: 'var(--color-text-muted)' }}
+          />
+        </div>
+
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-5 py-3.5 border-b shrink-0"
+          style={{ borderColor: 'var(--color-border-subtle)' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center border shrink-0"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border)',
+              }}
+            >
+              <Share2 className="w-4.5 h-4.5" style={{ color: 'var(--color-accent)' }} />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold tracking-wide">Bagikan Rapat ZoomAU</h3>
+              <p className="text-[11px] opacity-75">
+                Channel: <span className="font-bold">{namaChannel}</span> · Pilih aplikasi tujuan
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl border flex items-center justify-center hover:opacity-80 transition cursor-pointer shrink-0"
+            style={{
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-border-subtle)',
+            }}
+            aria-label="Tutup Menu Bagikan"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Content */}
+        <div className="px-5 py-4 space-y-4">
+          {/* Preview Pesan */}
+          <div
+            className="p-3 rounded-xl border text-[11px] leading-relaxed break-all select-all"
+            style={{
+              backgroundColor: 'var(--color-surface-subtle)',
+              borderColor: 'var(--color-border-subtle)',
+            }}
+          >
+            {pesanLengkap}
+          </div>
+
+          {/* 4 Tombol Bagikan Langsung */}
+          <div className="grid grid-cols-1 gap-2.5">
+            {/* 1. Kirim via WhatsApp */}
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#25D366] hover:bg-[#1fb859] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition active:scale-98"
+            >
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38c1.45.79 3.08 1.21 4.79 1.21h.01c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2m0 18.15h-.01c-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.25-8.24 2.2 0 4.27.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.22 8.23m4.52-6.16c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.12-.17.25-.64.81-.78.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.41-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.23.25-.87.85-.87 2.07s.89 2.4 1.01 2.57c.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.67-1.18.21-.58.21-1.07.14-1.18-.06-.1-.23-.17-.48-.29" />
+              </svg>
+              <span>Kirim via WhatsApp</span>
+            </a>
+
+            {/* 2. Kirim via Telegram */}
+            <a
+              href={telegramHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#229ED9] hover:bg-[#1b8cc2] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition active:scale-98"
+            >
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
+              </svg>
+              <span>Kirim via Telegram</span>
+            </a>
+
+            {/* 3. Kirim via SMS */}
+            <a
+              href={smsHref}
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl border font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 transition hover:opacity-90 active:scale-98"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text)',
+              }}
+            >
+              <MessageSquare className="w-5 h-5 shrink-0" style={{ color: 'var(--color-accent)' }} />
+              <span>Kirim via SMS</span>
+            </a>
+
+            {/* 4. Salin Link */}
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition cursor-pointer active:scale-98"
+              style={{
+                backgroundColor: copiedLocal ? '#10b981' : 'var(--color-accent)',
+                color: copiedLocal ? '#ffffff' : 'var(--color-accent-text)',
+              }}
+            >
+              {copiedLocal ? (
+                <>
+                  <Check className="w-5 h-5 shrink-0" />
+                  <span>Link disalin!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-5 h-5 shrink-0" />
+                  <span>Salin Link</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div
+          className="px-5 py-3 border-t flex justify-end shrink-0"
+          style={{ borderColor: 'var(--color-border-subtle)' }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition cursor-pointer active:scale-95"
+            style={{
+              backgroundColor: 'var(--color-surface-hover)',
+              color: 'var(--color-text)',
+            }}
+          >
+            Tutup
           </button>
         </div>
       </div>
@@ -4070,6 +4263,7 @@ export default function App() {
   // Modals & Preferensi Tampilan
   const [showQrModal, setShowQrModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [shareLinkStatus, setShareLinkStatus] = useState('');
   const [defaultViewMode, setDefaultViewMode] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -4191,55 +4385,15 @@ export default function App() {
       !(inviteKey && (!inviteChannel || inviteChannel === selectedChannel))
   );
 
-  // Bagikan Aplikasi / APK / Undangan Rapat (Web Share API + Salin Clipboard Otomatis)
-  const handleShareVtcLink = useCallback(async () => {
-    const shareUrl =
-      appState === 'IN_CALL'
-        ? deepLinkUrl || API_BASE_URL
-        : getExternalWebOrigin() || API_BASE_URL;
+  // Selalu buka modal/bottom-sheet Bagikan (WhatsApp, Telegram, SMS, Salin Link)
+  const handleShareVtcLink = useCallback(() => {
+    setShowShareModal(true);
+  }, []);
 
-    const channelInfo = `CHANNEL: ${cleanChannelParam.toUpperCase()}`;
-    const shareText =
-      appState === 'IN_CALL'
-        ? `ZoomAU DISKOMLEKAU — Undangan Rapat\n${channelInfo} · Room: ${cleanRoomParam}${
-            cleanSessionKeyParam ? `\nKunci Sesi: ${cleanSessionKeyParam}` : ''
-          }\nSandi: ${cleanSandiParam}\nTautan: ${shareUrl}`
-        : `ZoomAU DISKOMLEKAU — Aplikasi Video Konferensi & Rapat Taktis.\nBuka / pasang aplikasi melalui tautan:\n${shareUrl}${
-            cleanChannelParam ? `\n${channelInfo} · Room: ${cleanRoomParam}` : ''
-          }`;
-
-    const sharePayload = {
-      title: 'ZoomAU DISKOMLEKAU',
-      text: shareText,
-      url: shareUrl,
-    };
-
-    const showCopiedNotice = () => {
-      setShareLinkStatus('Tautan siap dibagikan & disalin!');
-      setTimeout(() => setShareLinkStatus(''), 3200);
-    };
-
-    // Panggil Web Share API terlebih dahulu dalam user-gesture agar share sheet asli Android langsung terbuka
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      let aborted = false;
-      try {
-        await navigator.share(sharePayload);
-      } catch (err) {
-        if (err?.name === 'AbortError') aborted = true;
-      }
-      await copyTextWithFallback(shareText);
-      if (!aborted) showCopiedNotice();
-      return;
-    }
-
-    // Fallback PC / browser tanpa Web Share API: langsung salin ke clipboard
-    const copied = await copyTextWithFallback(shareText);
-    if (copied) {
-      showCopiedNotice();
-    } else {
-      setShowQrModal(true);
-    }
-  }, [appState, deepLinkUrl, cleanChannelParam, cleanRoomParam, cleanSessionKeyParam, cleanSandiParam]);
+  const handleCopyLinkSuccess = useCallback((msg = 'Link disalin!') => {
+    setShareLinkStatus(msg);
+    setTimeout(() => setShareLinkStatus(''), 2800);
+  }, []);
 
   // Request Token & Masuk Ruang Rapat (dengan isolasi channel & auto-lock sessionKey)
   const requestTokenAndJoin = useCallback(
@@ -4695,17 +4849,8 @@ export default function App() {
                 }}
                 title="Share APK / Bagikan Aplikasi & Tautan"
               >
-                {shareLinkStatus ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <span className="hidden sm:inline">Disalin</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-4 h-4 shrink-0" />
-                    <span className="hidden md:inline">Share APK</span>
-                  </>
-                )}
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">Share</span>
               </button>
             </div>
           </header>
@@ -5196,6 +5341,15 @@ export default function App() {
         shareLinkStatus={shareLinkStatus}
         activeChannel={selectedChannel}
         roomName={cleanRoomParam}
+      />
+
+      {/* BOTTOM-SHEET BAGIKAN LANGSUNG (WHATSAPP, TELEGRAM, SMS, SALIN LINK) */}
+      <ShareSheetModal
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        channelName={cleanChannelParam}
+        linkRapat={deepLinkUrl || API_BASE_URL}
+        onCopySuccess={handleCopyLinkSuccess}
       />
 
       {/* MODAL QR CODE UNDANGAN DEEP LINK */}
