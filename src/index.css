@@ -2,7 +2,7 @@
 @import "@livekit/components-styles";
 
 /* ============================================================================
- * 5 TEMA INSTAN ZOOMAU (LORENG MILITER, TACTICAL BLACK, BIRU PUTIH, PINK, GREY STONE)
+ * 6 TEMA INSTAN ZOOMAU (LORENG MILITER, TACTICAL BLACK, BIRU PUTIH, PINK, GREY STONE, EMERALD GOLD)
  * Disimpan otomatis di localStorage dan diaplikasikan via CSS Variables (:root / [data-theme])
  * ============================================================================ */
 
@@ -142,6 +142,33 @@
   --theme-id: "greystone";
 }
 
+[data-theme="emerald"] {
+  --color-bg: #062C22;
+  --color-bg-secondary: #042119;
+  --color-bg-gradient: linear-gradient(180deg, #09382C 0%, #062C22 100%);
+  --color-surface: #0B3D30;
+  --color-surface-hover: #104E3E;
+  --color-surface-subtle: #083227;
+  --color-border: #1E5E4A;
+  --color-border-subtle: rgba(201, 162, 39, 0.24);
+  --color-text: #F8FAFC;
+  --color-text-muted: #CBD5E1;
+  --color-accent: #D4AF37;
+  --color-accent-hover: #F3D06B;
+  --color-accent-text: #062C22;
+  --color-bar-bg: rgba(6, 44, 34, 0.94);
+  --color-bar-border: rgba(201, 162, 39, 0.5);
+  --color-tile-bg: #042119;
+  --color-tile-border: #1E5E4A;
+  --color-speaking: #F3D06B;
+  --color-badge-bg: rgba(212, 175, 55, 0.2);
+  --color-badge-text: #F3D06B;
+  --color-input-bg: #083227;
+  --color-input-border: #1E5E4A;
+  --color-input-text: #F8FAFC;
+  --theme-id: "emerald";
+}
+
 @layer base {
   html,
   body,
@@ -208,12 +235,17 @@
 
 .lk-participant-tile.lk-speaking {
   border-color: var(--color-speaking) !important;
-  box-shadow: inset 0 0 0 2px var(--color-speaking), 0 0 20px rgba(239, 68, 68, 0.4) !important;
+  box-shadow: inset 0 0 0 2px var(--color-speaking), 0 0 20px color-mix(in srgb, var(--color-speaking) 45%, transparent) !important;
 }
 
 .lk-participant-placeholder {
   background: radial-gradient(circle at center, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.95) 100%) !important;
   color: var(--color-text) !important;
+}
+
+[data-theme="emerald"] .lk-participant-placeholder {
+  background: radial-gradient(circle at center, #0B3D30 0%, #042119 100%) !important;
+  color: #F8FAFC !important;
 }
 
 .tactical-tile-container .lk-participant-metadata {

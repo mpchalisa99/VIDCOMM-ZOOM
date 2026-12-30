@@ -283,7 +283,7 @@ async function copyTextWithFallback(text) {
   return false;
 }
 
-// Definisi 5 Tema Instan ZoomAU
+// Definisi 6 Tema Instan ZoomAU
 const THEMES = [
   {
     id: 'tactical',
@@ -335,10 +335,20 @@ const THEMES = [
     accentColor: '#6B8299',
     textColor: '#F3F4F6',
   },
+  {
+    id: 'emerald',
+    name: 'Emerald Gold',
+    badge: 'Emerald Gold',
+    desc: 'Hijau zamrud gelap (#062C22 / #0B3D30), border hijau-emas (#1E5E4A), aksen emas elegan (#D4AF37).',
+    bgPreview: '#062C22',
+    cardPreview: '#0B3D30',
+    accentColor: '#D4AF37',
+    textColor: '#F8FAFC',
+  },
 ];
 
 /**
- * Hook Manajemen 5 Tema Instan dengan Sinkronisasi Otomatis ke localStorage
+ * Hook Manajemen 6 Tema Instan dengan Sinkronisasi Otomatis ke localStorage
  */
 function useAppTheme() {
   const [theme, setThemeState] = useState(() => {
@@ -1195,14 +1205,14 @@ function SettingsSheetModal({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-          {/* 1. PILIHAN TEMA (5 TEMA) */}
+          {/* 1. PILIHAN TEMA (6 TEMA) */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 opacity-90">
                 <Palette className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
                 <span>Tema Tampilan</span>
               </h4>
-              <span className="text-[10px] opacity-70">5 Tema · Simpan Otomatis</span>
+              <span className="text-[10px] opacity-70">6 Tema · Simpan Otomatis</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {THEMES.map((t) => {
@@ -1234,8 +1244,11 @@ function SettingsSheetModal({
                     </div>
                     {isSelected && (
                       <span
-                        className="w-5 h-5 rounded-full text-white flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: t.accentColor }}
+                        className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: t.accentColor,
+                          color: t.id === 'emerald' || t.id === 'camo' ? t.bgPreview : '#ffffff',
+                        }}
                       >
                         <Check className="w-3 h-3 stroke-[3]" />
                       </span>
