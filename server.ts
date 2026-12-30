@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import tokenHandler from './api/token.js';
+import channelStatusHandler from './api/channel-status.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,12 +16,15 @@ async function startServer() {
 
   app.use(express.json());
 
-  // Mount Vercel serverless handlers at /api/livekit-token and /api/token
+  // Mount Vercel serverless handlers at /api/livekit-token, /api/token, and /api/channel-status
   app.all('/api/livekit-token', async (req, res) => {
     await tokenHandler(req, res);
   });
   app.all('/api/token', async (req, res) => {
     await tokenHandler(req, res);
+  });
+  app.all('/api/channel-status', async (req, res) => {
+    await channelStatusHandler(req, res);
   });
 
   if (process.env.NODE_ENV !== 'production') {

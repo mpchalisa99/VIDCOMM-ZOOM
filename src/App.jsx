@@ -95,7 +95,11 @@ import {
   Pin,
   PinOff,
   Info,
+  ExternalLink,
+  VolumeX,
+  Crown,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 
 // Konstanta Default & Backend
 export const API_BASE_URL = 'https://vidcomm-zoom.vercel.app';
@@ -136,6 +140,108 @@ function getLiveKitTokenEndpoints() {
     '/api/livekit-token',
     '/api/token',
   ];
+}
+
+// Daftar 8 Channel Fonetik Militer (Terisolasi & Auto-Lock)
+const PHONETIC_CHANNELS = [
+  'alpha',
+  'bravo',
+  'charlie',
+  'delta',
+  'echo',
+  'foxtrot',
+  'golf',
+  'hotel',
+];
+
+function getChannelStatusEndpoints() {
+  const isVercelOrigin =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'vidcomm-zoom.vercel.app' ||
+      window.location.hostname.endsWith('.vercel.app'));
+
+  if (isVercelOrigin) {
+    return ['/api/channel-status', `${API_BASE_URL}/api/channel-status`];
+  }
+
+  return [`${API_BASE_URL}/api/channel-status`, '/api/channel-status'];
+}
+
+function normalizePhoneticChannel(raw) {
+  const v = String(raw || '').trim().toLowerCase();
+  return PHONETIC_CHANNELS.includes(v) ? v : '';
+}
+
+function slugifyRoomSegment(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+}
+
+function formatChannelRoomName(channel, rawRoom) {
+  const ch = normalizePhoneticChannel(channel) || 'alpha';
+  const slug = slugifyRoomSegment(rawRoom) || 'koordinasi';
+  if (slug === ch || slug.startsWith(`${ch}-`)) {
+    return slug;
+  }
+  return `${ch}-${slug}`;
+}
+
+function isDisplayMediaSupported() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isCapacitorOrWebView =
+    Boolean(window.Capacitor?.isNativePlatform?.()) ||
+    /;\s*wv\)|WebView|Capacitor/i.test(ua);
+  if (isCapacitorOrWebView) return false;
+  return Boolean(
+    navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function'
+  );
+}
+
+function buildMeetingUrl({
+  baseOrigin,
+  room,
+  channel,
+  sessionKey,
+  sandi,
+  presentationMode = false,
+}) {
+  if (!baseOrigin) return '';
+  const params = new URLSearchParams();
+  if (room) params.set('room', String(room).trim());
+  const cleanChannel = normalizePhoneticChannel(channel);
+  if (cleanChannel) params.set('channel', cleanChannel);
+  if (sessionKey) params.set('key', String(sessionKey).trim());
+  if (sandi) params.set('sandi', String(sandi).trim());
+  if (presentationMode) {
+    params.set('mode', 'share');
+    params.set('mic', 'off');
+  }
+  return `${baseOrigin}/?${params.toString()}`;
+}
+
+function getExternalWebOrigin() {
+  if (typeof window === 'undefined') return API_BASE_URL;
+  const host = window.location.hostname || '';
+  const protocol = window.location.protocol || '';
+  // Di dalam APK / Capacitor / localhost WebView, arahkan Chrome ke domain Vercel aktif
+  if (
+    protocol === 'capacitor:' ||
+    protocol === 'ionic:' ||
+    protocol === 'file:' ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    Boolean(window.Capacitor?.isNativePlatform?.()) ||
+    /;\s*wv\)/i.test(navigator.userAgent || '')
+  ) {
+    return API_BASE_URL;
+  }
+  return window.location.origin;
 }
 
 const LOGO_DISKOMLEKAU_SRC = '/assets/aistudio/1794622160588_bf320b0e-picsay__1__166e4b0f.png';
@@ -1192,6 +1298,9 @@ function ThumbnailStripItem({
  */
 function InCallHeaderBar({
   roomName,
+  activeChannel,
+  isHost,
+  isPresentationMode,
   participantName,
   onOpenQrModal,
   recordingState,
@@ -1212,6 +1321,8 @@ function InCallHeaderBar({
     [ConnectionState.Disconnected]: 'TERPUTUS',
   }[connectionState] || 'STATUS';
 
+  const channelLabel = (normalizePhoneticChannel(activeChannel) || 'alpha').toUpperCase();
+
   return (
     <header
       className="shrink-0 border-b px-3 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-2 z-30 shadow-xs"
@@ -1225,11 +1336,40 @@ function InCallHeaderBar({
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <ZoomAuLightningLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             <h1 className="text-xs sm:text-sm font-bold tracking-wide truncate">
               ZoomAU · {roomName}
             </h1>
-            <TniAuLogo className="w-6 h-6 sm:w-7 sm:h-7 shrink-0 hidden sm:flex" />
+            <span
+              className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider shrink-0 border"
+              style={{
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-accent)',
+                color: 'var(--color-accent)',
+              }}
+              title={`Channel Fonetik Aktif: ${channelLabel}`}
+            >
+              CHANNEL: {channelLabel}
+            </span>
+            {isHost && (
+              <span
+                className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 bg-amber-500/20 text-amber-400 border border-amber-500/40"
+                title="Anda adalah Host pengunci channel ini"
+              >
+                <Crown className="w-2.5 h-2.5" />
+                <span>HOST</span>
+              </span>
+            )}
+            {isPresentationMode && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 bg-cyan-500/20 text-cyan-300 border border-cyan-400/50"
+                title="Mode Presentasi Bebas-Echo"
+              >
+                <MonitorUp className="w-2.5 h-2.5" />
+                <span>PRESENTASI</span>
+              </span>
+            )}
+            <TniAuLogo className="w-6 h-6 sm:w-7 sm:h-7 shrink-0 hidden md:flex" />
 
             {/* Badge Rekam Audio Rapat */}
             {recordingState?.isRecording && (
@@ -1356,6 +1496,10 @@ function FloatingZoomControlBar({
   onToggleCam,
   isScreenShareOn,
   onToggleScreenShare,
+  canShareScreen,
+  presentationChromeUrl,
+  onOpenChromePresentation,
+  isPresentationMode,
   isMobileDevice,
   onSwitchCamera,
   isSwitchingCamera,
@@ -1421,22 +1565,44 @@ function FloatingZoomControlBar({
         <span className="text-[10px] font-bold tracking-tight">Kamera</span>
       </button>
 
-      {/* OPSIONAL: BERBAGI LAYAR (HANYA DESKTOP) */}
-      {!isMobileDevice && onToggleScreenShare && (
+      {/* BERBAGI LAYAR / PRESENTASI VIA CHROME */}
+      {canShareScreen ? (
         <button
           type="button"
           onClick={onToggleScreenShare}
           className={`min-w-[48px] min-h-[48px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
             isScreenShareOn
-              ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-400/60 shadow-sm'
+              ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-400/70 shadow-sm'
+              : isPresentationMode
+              ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-md animate-pulse'
               : 'hover:opacity-85'
           }`}
-          style={!isScreenShareOn ? { color: 'var(--color-text)' } : undefined}
-          title={isScreenShareOn ? 'Hentikan Berbagi Layar' : 'Bagikan Layar Desktop'}
+          style={
+            !isScreenShareOn && !isPresentationMode
+              ? { color: 'var(--color-text)' }
+              : undefined
+          }
+          title={
+            isScreenShareOn
+              ? 'Hentikan Berbagi Layar'
+              : 'Bagikan Layar (Share Screen)'
+          }
         >
           <MonitorUp className="w-5 h-5 shrink-0" />
           <span className="text-[10px] font-bold tracking-tight">Layar</span>
         </button>
+      ) : (
+        <a
+          href={presentationChromeUrl || '#'}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={onOpenChromePresentation}
+          className="min-w-[52px] min-h-[48px] sm:min-w-[60px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 bg-blue-600/90 hover:bg-blue-500 text-white shadow-sm"
+          title="Presentasi via Chrome (Bebas-Echo — Mic Chrome dimatikan otomatis)"
+        >
+          <ExternalLink className="w-5 h-5 shrink-0" />
+          <span className="text-[10px] font-bold tracking-tight">Chrome</span>
+        </a>
       )}
 
       {/* 3. FLIP (PINDAH KAMERA DEPAN/BELAKANG) */}
@@ -1582,6 +1748,10 @@ function FloatingZoomControlBar({
  */
 function InCallWorkspace({
   roomName,
+  activeChannel,
+  isHost,
+  isPresentationMode,
+  presentationChromeUrl,
   participantName,
   onUpdateParticipantName,
   localGps,
@@ -1595,6 +1765,10 @@ function InCallWorkspace({
     useLocalParticipant();
   const connectionState = useConnectionState();
   const isMobileDevice = useIsMobileDevice();
+  const canShareScreen = useMemo(() => isDisplayMediaSupported(), []);
+  const autoShareTriggeredRef = useRef(false);
+  const [screenShareNotice, setScreenShareNotice] = useState('');
+  const [chromeShareCopied, setChromeShareCopied] = useState(false);
 
   // Mode Tampilan: 'speaker' (Default Zoom: 1 Besar di Tengah + Ribbon Thumbnail) atau 'gallery' (Grid Multi-Tile)
   const [viewMode, setViewMode] = useState('speaker');
@@ -1880,10 +2054,63 @@ function InCallWorkspace({
   }, [localParticipant, isCameraEnabled]);
 
   const toggleScreenShare = useCallback(async () => {
-    if (localParticipant) {
+    if (!localParticipant) return;
+    setScreenShareNotice('');
+    try {
       await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+    } catch (err) {
+      console.warn('[ScreenShare]: Gagal mengaktifkan berbagi layar:', err);
+      setScreenShareNotice(
+        'Izin berbagi layar belum diberikan. Ketuk tombol "Mulai Bagikan Layar" untuk mencoba lagi.'
+      );
     }
   }, [localParticipant, isScreenShareEnabled]);
+
+  const handleOpenChromePresentation = useCallback(() => {
+    if (!presentationChromeUrl) return;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard
+        .writeText(presentationChromeUrl)
+        .then(() => {
+          setChromeShareCopied(true);
+          setTimeout(() => setChromeShareCopied(false), 3500);
+        })
+        .catch(() => {});
+    }
+  }, [presentationChromeUrl]);
+
+  // Mode Presentasi Bebas-Echo (?mode=share&mic=off): matikan mic otomatis & coba mulai Share Screen
+  useEffect(() => {
+    if (
+      !isPresentationMode ||
+      !localParticipant ||
+      connectionState !== ConnectionState.Connected
+    ) {
+      return;
+    }
+
+    const setupPresentationMode = async () => {
+      try {
+        await localParticipant.setMicrophoneEnabled(false);
+      } catch (err) {
+        console.warn('[Presentation Mode] Gagal mematikan mic otomatis:', err);
+      }
+
+      if (!autoShareTriggeredRef.current && canShareScreen) {
+        autoShareTriggeredRef.current = true;
+        try {
+          await localParticipant.setScreenShareEnabled(true);
+        } catch (err) {
+          console.warn('[Presentation Mode] Auto share memerlukan interaksi pengguna:', err);
+          setScreenShareNotice(
+            'Ketuk tombol "Mulai Bagikan Layar" agar browser membuka pilihan layar.'
+          );
+        }
+      }
+    };
+
+    setupPresentationMode();
+  }, [isPresentationMode, localParticipant, connectionState, canShareScreen]);
 
   return (
     <div
@@ -1893,11 +2120,15 @@ function InCallWorkspace({
         color: 'var(--color-text)',
       }}
     >
-      <RoomAudioRenderer />
+      {/* Saat Mode Presentasi aktif, seluruh audio masuk dibisukan agar 100% bebas-echo */}
+      {!isPresentationMode && <RoomAudioRenderer />}
 
       {/* 1. HEADER ATAS (ZOOM HUD) */}
       <InCallHeaderBar
         roomName={roomName}
+        activeChannel={activeChannel}
+        isHost={isHost}
+        isPresentationMode={isPresentationMode}
         participantName={participantName}
         onOpenQrModal={onOpenQrModal}
         recordingState={audioRecorder}
@@ -1909,6 +2140,37 @@ function InCallWorkspace({
         onOpenThemeModal={onOpenThemeModal}
         onOpenParticipantsModal={() => setShowParticipantsModal(true)}
       />
+
+      {/* BANNER MODE PRESENTASI BEBAS-ECHO */}
+      {isPresentationMode && (
+        <div className="shrink-0 px-3 py-2 sm:px-5 bg-amber-500/20 border-b border-amber-400/50 text-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs z-20">
+          <div className="flex items-center gap-2 font-semibold">
+            <VolumeX className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>
+              Mode Presentasi: Mic Chrome dimatikan otomatis agar tidak echo
+              {screenShareNotice ? ` · ${screenShareNotice}` : ''}
+            </span>
+          </div>
+          {canShareScreen && !isScreenShareEnabled && (
+            <button
+              type="button"
+              onClick={toggleScreenShare}
+              className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer shadow transition"
+            >
+              <MonitorUp className="w-3.5 h-3.5" />
+              <span>Mulai Bagikan Layar</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* NOTIFIKASI SALIN LINK PRESENTASI CHROME DI APK */}
+      {!isPresentationMode && chromeShareCopied && (
+        <div className="shrink-0 px-3 py-1.5 bg-blue-600/20 border-b border-blue-400/40 text-blue-200 text-[11px] font-semibold flex items-center justify-center gap-2 z-20">
+          <Check className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Link Presentasi Chrome tersalin! Buka di Chrome jika tidak berpindah otomatis.</span>
+        </div>
+      )}
 
       {/* 2. AREA TENGAH: TAMPILAN PEMBICARA / TAMPILAN GALERI */}
       <div className="flex-1 min-h-0 w-full relative overflow-hidden flex flex-col p-2 pb-22">
@@ -2057,6 +2319,10 @@ function InCallWorkspace({
         onToggleCam={toggleCam}
         isScreenShareOn={isScreenShareEnabled}
         onToggleScreenShare={toggleScreenShare}
+        canShareScreen={canShareScreen}
+        presentationChromeUrl={presentationChromeUrl}
+        onOpenChromePresentation={handleOpenChromePresentation}
+        isPresentationMode={isPresentationMode}
         isMobileDevice={isMobileDevice}
         onSwitchCamera={handleSwitchCamera}
         isSwitchingCamera={isSwitchingCamera}
@@ -3208,10 +3474,52 @@ export default function App() {
   const [appState, setAppState] = useState('LOBBY'); // 'LOBBY' | 'IN_CALL'
   const { theme, setTheme, themes } = useAppTheme();
 
-  // State Formulir Rapat Ramah Awam (Cukup 3 Input Utama)
+  // State Formulir Rapat Ramah Awam + Channel Fonetik Militer
   const [participantName, setParticipantName] = useState(DEFAULT_CALLSIGN);
+  const [selectedChannel, setSelectedChannel] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const ch = new URLSearchParams(window.location.search).get('channel');
+      return normalizePhoneticChannel(ch) || 'alpha';
+    }
+    return 'alpha';
+  });
   const [roomName, setRoomName] = useState(DEFAULT_ROOM_NAME);
   const [sandi, setSandi] = useState(DEFAULT_SANDI);
+
+  // State Auto-Lock Session Key & Mode Presentasi Bebas-Echo (?mode=share&mic=off)
+  const [inviteKey, setInviteKey] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return (new URLSearchParams(window.location.search).get('key') || '').trim();
+    }
+    return '';
+  });
+  const [inviteChannel, setInviteChannel] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return normalizePhoneticChannel(
+        new URLSearchParams(window.location.search).get('channel')
+      );
+    }
+    return '';
+  });
+  const [activeSessionKey, setActiveSessionKey] = useState('');
+  const [activeChannel, setActiveChannel] = useState('alpha');
+  const [activeFullRoomName, setActiveFullRoomName] = useState('');
+  const [isHost, setIsHost] = useState(false);
+  const [isPresentationMode, setIsPresentationMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return (
+        params.get('mode') === 'share' ||
+        params.get('mic') === 'off'
+      );
+    }
+    return false;
+  });
+
+  // Status Real-Time Channel dari /api/channel-status
+  const [channelStatuses, setChannelStatuses] = useState({});
+  const [isLoadingChannels, setIsLoadingChannels] = useState(false);
+  const [channelStatusNote, setChannelStatusNote] = useState('');
 
   // Menu Pengaturan Lanjutan & Keamanan (Collapsible)
   const [showAdvancedSecurity, setShowAdvancedSecurity] = useState(false);
@@ -3233,7 +3541,13 @@ export default function App() {
   const isManualLeaveRef = useRef(false);
   const autoRejoinCountRef = useRef(0);
   const autoRejoinTimerRef = useRef(null);
-  const latestCallParamsRef = useRef({ roomName: '', participantName: '', sandi: '' });
+  const latestCallParamsRef = useRef({
+    roomName: '',
+    participantName: '',
+    sandi: '',
+    channel: 'alpha',
+    sessionKey: '',
+  });
 
   // Opsi Room & Connect yang stabil (memoized) agar LiveKitRoom tidak re-init saat render ulang
   const livekitRoomOptions = useMemo(
@@ -3277,18 +3591,92 @@ export default function App() {
     };
   }, []);
 
-  const cleanRoomParam = (roomName || DEFAULT_ROOM_NAME).trim();
-  const cleanSandiParam = (sandi || DEFAULT_SANDI).trim();
-  const deepLinkUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}?room=${encodeURIComponent(
-          cleanRoomParam
-        )}&sandi=${encodeURIComponent(cleanSandiParam)}`
-      : '';
+  // Ambil status real-time seluruh 8 channel fonetik dari /api/channel-status
+  const fetchChannelStatuses = useCallback(async () => {
+    const endpoints = getChannelStatusEndpoints();
+    setIsLoadingChannels(true);
+    let succeeded = false;
 
-  const qrCodeImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
-    deepLinkUrl
-  )}`;
+    for (let i = 0; i < endpoints.length; i++) {
+      const endpoint = endpoints[i];
+      const isRemote = endpoint.startsWith('http://') || endpoint.startsWith('https://');
+      try {
+        const fetchOptions = {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        };
+        if (isRemote) {
+          fetchOptions.mode = 'cors';
+          fetchOptions.credentials = 'omit';
+        }
+        const res = await fetch(endpoint, fetchOptions);
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) continue;
+        const data = await res.json();
+        if (res.ok && data?.channels) {
+          setChannelStatuses(data.channels);
+          setChannelStatusNote('');
+          succeeded = true;
+          break;
+        }
+        if (data?.missingCredentials && i < endpoints.length - 1) {
+          continue;
+        }
+      } catch {
+        // Lanjut ke fallback berikutnya
+      }
+    }
+
+    if (!succeeded) {
+      setChannelStatusNote('Status channel akan diperbarui otomatis saat backend online.');
+    }
+    setIsLoadingChannels(false);
+  }, []);
+
+  // Poll status channel real-time setiap 5 detik selama di halaman Lobby
+  useEffect(() => {
+    if (appState !== 'LOBBY') return;
+    fetchChannelStatuses();
+    const intervalId = setInterval(fetchChannelStatuses, 5000);
+    return () => clearInterval(intervalId);
+  }, [appState, fetchChannelStatuses]);
+
+  const cleanRoomParam = (activeFullRoomName || formatChannelRoomName(selectedChannel, roomName)).trim();
+  const cleanChannelParam =
+    appState === 'IN_CALL'
+      ? normalizePhoneticChannel(activeChannel) || selectedChannel
+      : selectedChannel;
+  const cleanSessionKeyParam =
+    appState === 'IN_CALL'
+      ? activeSessionKey
+      : inviteChannel === selectedChannel
+      ? inviteKey
+      : '';
+  const cleanSandiParam = (sandi || DEFAULT_SANDI).trim();
+
+  const deepLinkUrl = buildMeetingUrl({
+    baseOrigin: getExternalWebOrigin(),
+    room: cleanRoomParam,
+    channel: cleanChannelParam,
+    sessionKey: cleanSessionKeyParam,
+    sandi: cleanSandiParam,
+    presentationMode: false,
+  });
+
+  const presentationChromeUrl = buildMeetingUrl({
+    baseOrigin: getExternalWebOrigin(),
+    room: cleanRoomParam,
+    channel: cleanChannelParam,
+    sessionKey: cleanSessionKeyParam,
+    sandi: cleanSandiParam,
+    presentationMode: true,
+  });
+
+  const selectedChannelStatus = channelStatuses[selectedChannel];
+  const isSelectedChannelLockedForUser = Boolean(
+    selectedChannelStatus?.locked &&
+      !(inviteKey && (!inviteChannel || inviteChannel === selectedChannel))
+  );
 
   // Bagikan Link Rapat
   const handleShareVtcLink = useCallback(async () => {
@@ -3296,7 +3684,7 @@ export default function App() {
 
     const sharePayload = {
       title: 'ZoomAU DISKOMLEKAU',
-      text: `Undangan Rapat ZoomAU — Room: ${cleanRoomParam} | Sandi: ${cleanSandiParam}`,
+      text: `Undangan Rapat ZoomAU — CHANNEL: ${cleanChannelParam.toUpperCase()} · Room: ${cleanRoomParam} | Sandi: ${cleanSandiParam}`,
       url: deepLinkUrl,
     };
 
@@ -3318,11 +3706,11 @@ export default function App() {
     } catch {
       setShowQrModal(true);
     }
-  }, [deepLinkUrl, cleanRoomParam, cleanSandiParam]);
+  }, [deepLinkUrl, cleanChannelParam, cleanRoomParam, cleanSandiParam]);
 
-  // Request Token & Masuk Ruang Rapat
+  // Request Token & Masuk Ruang Rapat (dengan isolasi channel & auto-lock sessionKey)
   const requestTokenAndJoin = useCallback(
-    async (targetRoom, targetCallsign, targetSandi) => {
+    async (targetRoom, targetCallsign, targetSandi, targetChannel, targetSessionKey) => {
       setErrorMsg('');
       const finalRoom = String(targetRoom || '').trim();
       const finalCallsign = String(targetCallsign || '').trim();
@@ -3347,9 +3735,14 @@ export default function App() {
         return false;
       }
 
+      const finalChannel = normalizePhoneticChannel(targetChannel || selectedChannel) || 'alpha';
+      const formattedRoom = formatChannelRoomName(finalChannel, finalRoom);
+      const finalSessionKey = String(targetSessionKey ?? '').trim();
+
       const gps = localGpsRef.current;
       const initialMetadata = JSON.stringify({
         callsign: finalCallsign,
+        channel: finalChannel,
         lat: gps?.available && typeof gps.lat === 'number' ? gps.lat : null,
         lng: gps?.available && typeof gps.lng === 'number' ? gps.lng : null,
         latLng: gps?.latLngText || '',
@@ -3359,21 +3752,26 @@ export default function App() {
       isJoiningRef.current = true;
       isManualLeaveRef.current = false;
       latestCallParamsRef.current = {
-        roomName: finalRoom,
+        roomName: formattedRoom,
         participantName: finalCallsign,
         sandi: finalSandi,
+        channel: finalChannel,
+        sessionKey: finalSessionKey,
       };
       setIsLoading(true);
       setErrorMsg('');
 
       const endpoints = getLiveKitTokenEndpoints();
       const payload = {
-        roomName: finalRoom,
+        roomName: formattedRoom,
         participantName: finalCallsign,
         displayName: finalCallsign,
         metadata: initialMetadata,
         sandi: finalSandi,
         pwd: finalSandi,
+        channel: finalChannel,
+        sessionKey: finalSessionKey || undefined,
+        key: finalSessionKey || undefined,
       };
 
       let successData = null;
@@ -3426,8 +3824,11 @@ export default function App() {
             ? `${data.error} (HTTP ${response.status})`
             : `Gagal mendapatkan token dari ${endpoint} (HTTP ${response.status})`;
 
-          // Jika sandi salah (HTTP 401), tidak perlu retry karena sandi tidak cocok
-          if (response.status === 401) {
+          // Jika sandi salah (HTTP 401) atau channel terkunci (HTTP 403), hentikan retry segera
+          if (response.status === 401 || response.status === 403 || data?.channelLocked) {
+            if (data?.channelLocked) {
+              fetchChannelStatuses();
+            }
             break;
           }
         } catch (fetchErr) {
@@ -3461,8 +3862,25 @@ export default function App() {
           );
         }
 
+        const confirmedRoom = successData.roomName || formattedRoom;
+        const confirmedChannel = normalizePhoneticChannel(successData.channel) || finalChannel;
+        const confirmedSessionKey = successData.sessionKey || finalSessionKey || '';
+        const confirmedIsHost = Boolean(successData.isHost);
+
         setParticipantName(finalCallsign);
         setRoomName(finalRoom);
+        setSelectedChannel(confirmedChannel);
+        setActiveChannel(confirmedChannel);
+        setActiveFullRoomName(confirmedRoom);
+        setActiveSessionKey(confirmedSessionKey);
+        setIsHost(confirmedIsHost);
+        latestCallParamsRef.current = {
+          roomName: confirmedRoom,
+          participantName: finalCallsign,
+          sandi: finalSandi,
+          channel: confirmedChannel,
+          sessionKey: confirmedSessionKey,
+        };
         setSandi(finalSandi);
         setToken(successData.token);
         setServerUrl(resolvedWssUrl);
@@ -3477,21 +3895,39 @@ export default function App() {
         setIsDeepLinkJoining(false);
       }
     },
-    [customServerUrl]
+    [customServerUrl, selectedChannel, fetchChannelStatuses]
   );
 
-  // Auto-Join jika dibuka via Deep Link URL (?room=yes&sandi=yes) - hanya 1x per muatan halaman
+  // Auto-Join jika dibuka via Deep Link URL (?room=yes&channel=alpha&key=...&sandi=yes&mode=share&mic=off)
   useEffect(() => {
     if (typeof window === 'undefined' || hasAutoJoinedRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const roomFromUrl = params.get('room');
-    const sandiFromUrl = params.get('sandi') || params.get('pwd');
+    const sandiFromUrl = params.get('sandi') || params.get('pwd') || DEFAULT_SANDI;
     const callsignFromUrl = params.get('callsign');
+    const channelFromUrl = normalizePhoneticChannel(params.get('channel')) || 'alpha';
+    const keyFromUrl = (params.get('key') || '').trim();
+    const isShareMode = params.get('mode') === 'share' || params.get('mic') === 'off';
 
-    if (roomFromUrl && sandiFromUrl) {
+    if (isShareMode) {
+      setIsPresentationMode(true);
+    }
+
+    if (channelFromUrl) {
+      setSelectedChannel(channelFromUrl);
+    }
+
+    if (keyFromUrl) {
+      setInviteKey(keyFromUrl);
+      setInviteChannel(channelFromUrl);
+    }
+
+    if (roomFromUrl && (params.get('sandi') || params.get('pwd') || keyFromUrl)) {
       hasAutoJoinedRef.current = true;
       const autoCallsign = callsignFromUrl
         ? callsignFromUrl.trim()
+        : isShareMode
+        ? `PRESENTER-${Math.floor(10 + Math.random() * 90)}`
         : generateRandomCallsign();
 
       setRoomName(roomFromUrl.trim());
@@ -3499,15 +3935,22 @@ export default function App() {
       setParticipantName(autoCallsign);
       setIsDeepLinkJoining(true);
 
-      requestTokenAndJoin(roomFromUrl, autoCallsign, sandiFromUrl);
+      requestTokenAndJoin(roomFromUrl, autoCallsign, sandiFromUrl, channelFromUrl, keyFromUrl);
     }
   }, [requestTokenAndJoin]);
 
   const handleJoinSubmit = async (e) => {
     e.preventDefault();
     if (!participantName.trim()) return;
+    if (isSelectedChannelLockedForUser) {
+      setErrorMsg(
+        'Channel sedang dipakai dan terkunci otomatis. Pilih channel lain atau masuk lewat QR/link undangan.'
+      );
+      return;
+    }
     autoRejoinCountRef.current = 0;
-    await requestTokenAndJoin(roomName, participantName, sandi);
+    const keyToUse = inviteChannel === selectedChannel ? inviteKey : '';
+    await requestTokenAndJoin(roomName, participantName, sandi, selectedChannel, keyToUse);
   };
 
   const handleLeaveCall = useCallback(() => {
@@ -3518,11 +3961,15 @@ export default function App() {
       autoRejoinTimerRef.current = null;
     }
     setToken('');
+    setActiveSessionKey('');
+    setActiveFullRoomName('');
+    setIsHost(false);
     setAppState('LOBBY');
+    fetchChannelStatuses();
     if (typeof window !== 'undefined' && window.location.search) {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
-  }, []);
+  }, [fetchChannelStatuses]);
 
   const handleRoomConnected = useCallback(() => {
     autoRejoinCountRef.current = 0;
@@ -3556,7 +4003,13 @@ export default function App() {
             clearTimeout(autoRejoinTimerRef.current);
           }
           autoRejoinTimerRef.current = setTimeout(() => {
-            requestTokenAndJoin(last.roomName, last.participantName, last.sandi);
+            requestTokenAndJoin(
+              last.roomName,
+              last.participantName,
+              last.sandi,
+              last.channel,
+              last.sessionKey
+            );
           }, 800);
           return;
         }
@@ -3749,16 +4202,159 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* FORM UTAMA: 3 KOLOM / INPUT RINGKAS (ID ROOM, NAMA, GABUNG) */}
+                {/* FORM UTAMA: CHANNEL FONETIK, ID ROOM, NAMA, GABUNG */}
                 <form onSubmit={handleJoinSubmit} className="space-y-3.5">
+                  {/* 0. DROPDOWN CHANNEL FONETIK MILITER + STATUS AUTO-LOCK REAL-TIME */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="channel-select"
+                        className="block text-xs font-bold uppercase tracking-wider opacity-80"
+                      >
+                        Channel Fonetik
+                      </label>
+                      <button
+                        type="button"
+                        onClick={fetchChannelStatuses}
+                        className="text-[10px] font-bold flex items-center gap-1 opacity-75 hover:opacity-100 cursor-pointer"
+                        title="Perbarui status ketersediaan channel"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isLoadingChannels ? 'animate-spin' : ''}`} />
+                        <span>Cek Status</span>
+                      </button>
+                    </div>
+                    <select
+                      id="channel-select"
+                      value={selectedChannel}
+                      onChange={(e) => {
+                        setSelectedChannel(e.target.value);
+                        setErrorMsg('');
+                      }}
+                      className="w-full px-3.5 py-2.5 text-sm font-bold rounded-xl border focus:outline-none focus:ring-2 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--color-input-bg)',
+                        borderColor: isSelectedChannelLockedForUser
+                          ? '#ef4444'
+                          : 'var(--color-input-border)',
+                        color: 'var(--color-input-text)',
+                      }}
+                    >
+                      {PHONETIC_CHANNELS.map((ch) => {
+                        const info = channelStatuses[ch];
+                        const locked = Boolean(info?.locked);
+                        const hasMatchingInvite = Boolean(
+                          inviteKey && (!inviteChannel || inviteChannel === ch)
+                        );
+                        const labelText = locked
+                          ? hasMatchingInvite
+                            ? `${ch.toUpperCase()} — TERKUNCI (AKSES UNDANGAN)`
+                            : `${ch.toUpperCase()} — TERKUNCI / DIPAKAI`
+                          : `${ch.toUpperCase()} — TERSEDIA`;
+                        return (
+                          <option
+                            key={ch}
+                            value={ch}
+                            disabled={locked && !hasMatchingInvite}
+                            style={{
+                              color: locked
+                                ? hasMatchingInvite
+                                  ? '#d97706'
+                                  : '#ef4444'
+                                : '#10b981',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {labelText}
+                          </option>
+                        );
+                      })}
+                    </select>
+
+                    {/* Ringkasan Status Real-Time 8 Channel */}
+                    <div className="mt-2 grid grid-cols-4 gap-1.5">
+                      {PHONETIC_CHANNELS.map((ch) => {
+                        const info = channelStatuses[ch];
+                        const locked = Boolean(info?.locked);
+                        const hasMatchingInvite = Boolean(
+                          inviteKey && (!inviteChannel || inviteChannel === ch)
+                        );
+                        const isSelected = selectedChannel === ch;
+                        return (
+                          <button
+                            key={ch}
+                            type="button"
+                            disabled={locked && !hasMatchingInvite}
+                            onClick={() => {
+                              setSelectedChannel(ch);
+                              setErrorMsg('');
+                            }}
+                            className={`px-1.5 py-1 rounded-lg border text-[9.5px] font-bold uppercase flex items-center justify-center gap-1 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                              isSelected ? 'ring-1 ring-current shadow-xs' : 'opacity-85 hover:opacity-100'
+                            }`}
+                            style={{
+                              backgroundColor: locked
+                                ? 'rgba(239, 68, 68, 0.14)'
+                                : 'rgba(16, 185, 129, 0.14)',
+                              borderColor: locked
+                                ? 'rgba(239, 68, 68, 0.5)'
+                                : 'rgba(16, 185, 129, 0.5)',
+                              color: locked ? '#ef4444' : '#10b981',
+                            }}
+                            title={
+                              locked
+                                ? hasMatchingInvite
+                                  ? `${ch.toUpperCase()}: Akses Undangan Aktif`
+                                  : `${ch.toUpperCase()}: TERKUNCI / DIPAKAI (${info?.numParticipants || 0} peserta)`
+                                : `${ch.toUpperCase()}: TERSEDIA`
+                            }
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: locked ? '#ef4444' : '#10b981' }}
+                            />
+                            <span className="truncate">{ch.toUpperCase()}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {isSelectedChannelLockedForUser && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-red-500 text-[11px] font-semibold flex items-start gap-2">
+                        <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          Channel sedang dipakai dan terkunci otomatis. Pilih channel lain atau masuk lewat QR/link undangan.
+                        </span>
+                      </div>
+                    )}
+
+                    {!isSelectedChannelLockedForUser &&
+                      selectedChannelStatus?.locked &&
+                      inviteKey &&
+                      (!inviteChannel || inviteChannel === selectedChannel) && (
+                        <div className="mt-2 p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-500 text-[11px] font-semibold flex items-center gap-2">
+                          <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                          <span>Akses undangan terdeteksi untuk CHANNEL {selectedChannel.toUpperCase()}.</span>
+                        </div>
+                      )}
+
+                    {channelStatusNote && (
+                      <p className="mt-1 text-[10px] opacity-60">{channelStatusNote}</p>
+                    )}
+                  </div>
+
                   {/* 1. ROOM ID */}
                   <div>
-                    <label
-                      htmlFor="room-id-input"
-                      className="block text-xs font-bold uppercase tracking-wider mb-1 opacity-80"
-                    >
-                      ID Rapat (Room ID)
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label
+                        htmlFor="room-id-input"
+                        className="block text-xs font-bold uppercase tracking-wider opacity-80"
+                      >
+                        ID Rapat (Room ID)
+                      </label>
+                      <span className="text-[10px] font-mono opacity-65">
+                        {formatChannelRoomName(selectedChannel, roomName)}
+                      </span>
+                    </div>
                     <div className="relative">
                       <input
                         id="room-id-input"
@@ -3766,7 +4362,7 @@ export default function App() {
                         required
                         value={roomName}
                         onChange={(e) => setRoomName(e.target.value)}
-                        placeholder="Contoh: yes"
+                        placeholder="Contoh: koordinasi"
                         className="w-full px-3.5 py-2.5 text-sm font-semibold rounded-xl border focus:outline-none focus:ring-2"
                         style={{
                           backgroundColor: 'var(--color-input-bg)',
@@ -3815,7 +4411,7 @@ export default function App() {
                   {/* 3. TOMBOL UTAMA "GABUNG RAPAT" */}
                   <button
                     type="submit"
-                    disabled={isLoading || isCallsignEmpty}
+                    disabled={isLoading || isCallsignEmpty || isSelectedChannelLockedForUser}
                     className="w-full h-12 rounded-xl font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition cursor-pointer active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed"
                     style={{
                       backgroundColor: 'var(--color-accent)',
@@ -4007,8 +4603,8 @@ export default function App() {
       {/* ============================================================ */}
       {appState === 'IN_CALL' && token && serverUrl && (
         <LiveKitRoom
-          video={true} // Video langsung aktif otomatis saat masuk room
-          audio={true}
+          video={!isPresentationMode} // Video langsung aktif otomatis (kecuali mode presentasi Chrome)
+          audio={!isPresentationMode} // Mode presentasi otomatis matikan mic agar bebas-echo
           token={token}
           serverUrl={serverUrl}
           connect={true}
@@ -4021,7 +4617,11 @@ export default function App() {
           className="!h-full !w-full !overflow-hidden flex flex-col"
         >
           <InCallWorkspace
-            roomName={roomName}
+            roomName={activeFullRoomName || formatChannelRoomName(activeChannel, roomName)}
+            activeChannel={activeChannel}
+            isHost={isHost}
+            isPresentationMode={isPresentationMode}
+            presentationChromeUrl={presentationChromeUrl}
             participantName={participantName}
             onUpdateParticipantName={setParticipantName}
             localGps={localGps}
@@ -4070,30 +4670,58 @@ export default function App() {
               </button>
             </div>
 
-            <div className="p-3 bg-white rounded-2xl shadow-inner border border-slate-200">
-              <img
-                src={qrCodeImageUrl}
-                alt="QR Code Undangan Rapat"
-                className="w-48 h-48 rounded-xl object-contain"
+            <div className="p-3 bg-white rounded-2xl shadow-inner border border-slate-200 flex items-center justify-center">
+              <QRCodeSVG
+                value={deepLinkUrl || API_BASE_URL}
+                size={192}
+                level="M"
+                includeMargin={false}
               />
             </div>
 
-            <p className="text-xs font-mono break-all opacity-80 px-2 py-1 rounded-lg border w-full text-center" style={{ backgroundColor: 'var(--color-surface-subtle)', borderColor: 'var(--color-border-subtle)' }}>
-              Room: {cleanRoomParam}
-            </p>
-
-            <button
-              type="button"
-              onClick={handleShareVtcLink}
-              className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-md transition active:scale-95"
+            <div
+              className="text-[11px] font-mono break-all opacity-85 px-2.5 py-2 rounded-lg border w-full text-center space-y-1"
               style={{
-                backgroundColor: 'var(--color-accent)',
-                color: 'var(--color-accent-text)',
+                backgroundColor: 'var(--color-surface-subtle)',
+                borderColor: 'var(--color-border-subtle)',
               }}
             >
-              <Share2 className="w-4 h-4" />
-              <span>BAGIKAN LINK RAPAT</span>
-            </button>
+              <div className="font-bold" style={{ color: 'var(--color-accent)' }}>
+                CHANNEL: {cleanChannelParam.toUpperCase()}
+              </div>
+              <div>Room: {cleanRoomParam}</div>
+              {cleanSessionKeyParam && (
+                <div className="text-[10px] text-emerald-500 font-bold flex items-center justify-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  <span>Terkunci Otomatis · Kunci sesi terlampir di QR</span>
+                </div>
+              )}
+            </div>
+
+            <div className="w-full flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={handleShareVtcLink}
+                className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-md transition active:scale-95"
+                style={{
+                  backgroundColor: 'var(--color-accent)',
+                  color: 'var(--color-accent-text)',
+                }}
+              >
+                <Share2 className="w-4 h-4" />
+                <span>BAGIKAN LINK RAPAT</span>
+              </button>
+
+              <a
+                href={presentationChromeUrl || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2 rounded-xl font-bold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer bg-blue-600 hover:bg-blue-500 text-white shadow transition active:scale-95"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Presentasi via Chrome (Bebas-Echo)</span>
+              </a>
+            </div>
           </div>
         </div>
       )}
