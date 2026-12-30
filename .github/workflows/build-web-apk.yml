@@ -1,0 +1,186 @@
+name: Build APK ZoomAU
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Pillow for icon
+        run: pip install pillow
+
+      - name: Create Capacitor wrapper
+        run: |
+          mkdir -p cap-wrapper/www
+          cat <<'EOF' > cap-wrapper/www/index.html
+          <!doctype html><html><head><meta charset="utf-8"><title>ZoomAU</title></head><body>Memuat ZoomAU...</body></html>
+          EOF
+          cd cap-wrapper
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat <<'EOF' > capacitor.config.json
+          {
+            "appId": "id.mil.tniau.diskomlekau.zoomau",
+            "appName": "ZoomAU",
+            "webDir": "www",
+            "server": {
+              "url": "https://vidcomm-zoom.vercel.app/",
+              "cleartext": false
+            }
+          }
+          EOF
+          npx cap add android
+
+      - name: Add AndroidManifest permissions & MainActivity
+        run: |
+          python3 - <<'EOF'
+          p = "cap-wrapper/android/app/src/main/AndroidManifest.xml"
+          txt = open(p, encoding="utf-8").read()
+          perms = [
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.WAKE_LOCK",
+          ]
+          for perm in perms:
+              tag = f'<uses-permission android:name="{perm}" />'
+              if tag not in txt:
+                  txt = txt.replace("<application", tag + "\n    <application", 1)
+          open(p, "w", encoding="utf-8").write(txt)
+          EOF
+
+          cat <<'EOF' > cap-wrapper/android/app/src/main/java/id/mil/tniau/diskomlekau/zoomau/MainActivity.java
+          package id.mil.tniau.diskomlekau.zoomau;
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Bundle;
+          import android.webkit.GeolocationPermissions;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class MainActivity extends BridgeActivity {
+              private static final int PERM_REQUEST_CODE = 1001;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  requestAllPermissions();
+              }
+
+              @Override
+              public void onStart() {
+                  super.onStart();
+                  WebView webView = getBridge().getWebView();
+                  if (webView != null) {
+                      WebSettings settings = webView.getSettings();
+                      settings.setMediaPlaybackRequiresUserGesture(false);
+                      settings.setGeolocationEnabled(true);
+                      settings.setJavaScriptEnabled(true);
+                      settings.setDomStorageEnabled(true);
+
+                      webView.setWebChromeClient(new BridgeWebChromeClient(getBridge()) {
+                          @Override
+                          public void onPermissionRequest(final PermissionRequest request) {
+                              runOnUiThread(() -> request.grant(request.getResources()));
+                          }
+
+                          @Override
+                          public void onGeolocationPermissionsShowPrompt(
+                                  final String origin,
+                                  final GeolocationPermissions.Callback callback) {
+                              callback.invoke(origin, true, false);
+                          }
+                      });
+                  }
+              }
+
+              private void requestAllPermissions() {
+                  String[] needed = new String[] {
+                      Manifest.permission.CAMERA,
+                      Manifest.permission.RECORD_AUDIO,
+                      Manifest.permission.ACCESS_FINE_LOCATION,
+                      Manifest.permission.ACCESS_COARSE_LOCATION
+                  };
+                  List<String> toRequest = new ArrayList<>();
+                  for (String p : needed) {
+                      if (ContextCompat.checkSelfPermission(this, p) != PackageManager.PERMISSION_GRANTED) {
+                          toRequest.add(p);
+                      }
+                  }
+                  if (!toRequest.isEmpty()) {
+                      ActivityCompat.requestPermissions(
+                          this,
+                          toRequest.toArray(new String[0]),
+                          PERM_REQUEST_CODE
+                      );
+                  }
+              }
+          }
+          EOF
+
+      - name: Set icon from iconsss.png
+        run: |
+          python3 - <<'EOF'
+          import os, glob
+          from PIL import Image
+
+          src = "iconsss.png" if os.path.exists("iconsss.png") else "public/iconsss.png"
+          if not os.path.exists(src):
+              raise FileNotFoundError("iconsss.png tidak ditemukan di repo")
+
+          img = Image.open(src).convert("RGBA")
+          w, h = img.size
+          s = min(w, h)
+          img = img.crop(((w - s) // 2, (h - s) // 2, (w + s) // 2, (h + s) // 2))
+
+          res_dir = "cap-wrapper/android/app/src/main/res"
+          for folder, px in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
+              d = os.path.join(res_dir, folder)
+              os.makedirs(d, exist_ok=True)
+              r = img.resize((px, px), Image.Resampling.LANCZOS)
+              for n in ("ic_launcher.png","ic_launcher_round.png","ic_launcher_foreground.png"):
+                  r.save(os.path.join(d, n))
+
+          for f in glob.glob(os.path.join(res_dir, "mipmap-anydpi-v26", "*.xml")):
+              os.remove(f)
+          EOF
+
+      - name: Build Debug APK
+        working-directory: cap-wrapper/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zoomau-apk-baru
+          path: cap-wrapper/android/app/build/outputs/apk/debug/app-debug.apk
