@@ -14,6 +14,8 @@ const fs = require('fs');
 const path = require('path');
 const {
   withAndroidManifest,
+  withAppBuildGradle,
+  withDangerousMod,
   withMainApplication,
 } = require('expo/config-plugins');
 
@@ -322,8 +324,118 @@ function withLiveKitMainApplication(config) {
   });
 }
 
+/**
+ * Pastikan buildType `release` memakai `signingConfigs.debug` agar APK standalone
+ * (`app-release.apk`) langsung bisa dipasang di perangkat Android tanpa keystore kustom
+ * dan berjalan mandiri tanpa server Metro (localhost:8081).
+ */
+function withReleaseDebugSigning(config) {
+  return withAppBuildGradle(config, (mod) => {
+    const eol = mod.modResults.contents.includes('\r\n') ? '\r\n' : '\n';
+    const lines = mod.modResults.contents.split(/\r?\n/);
+
+    let insideBuildTypes = false;
+    let buildTypesDepth = 0;
+    let insideRelease = false;
+    let releaseDepth = 0;
+    let releaseClosingIdx = -1;
+    let hasSigningConfigInRelease = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const opens = (line.match(/\{/g) || []).length;
+      const closes = (line.match(/\}/g) || []).length;
+
+      if (!insideBuildTypes) {
+        if (/^\s*buildTypes\s*\{/.test(line)) {
+          insideBuildTypes = true;
+          buildTypesDepth = opens - closes;
+        }
+        continue;
+      }
+
+      if (!insideRelease) {
+        if (/^\s*release\s*\{/.test(line)) {
+          insideRelease = true;
+          releaseDepth = opens - closes;
+        }
+        buildTypesDepth += opens - closes;
+        if (buildTypesDepth <= 0) {
+          insideBuildTypes = false;
+        }
+        continue;
+      }
+
+      if (/^\s*signingConfig\b/.test(line)) {
+        hasSigningConfigInRelease = true;
+        const indent = (line.match(/^([ \t]*)/) || ['', '            '])[1];
+        lines[i] = `${indent}signingConfig signingConfigs.debug`;
+      }
+
+      releaseDepth += opens - closes;
+      buildTypesDepth += opens - closes;
+      if (releaseDepth <= 0) {
+        releaseClosingIdx = i;
+        break;
+      }
+    }
+
+    if (!hasSigningConfigInRelease && releaseClosingIdx >= 0) {
+      lines.splice(
+        releaseClosingIdx,
+        0,
+        '            signingConfig signingConfigs.debug'
+      );
+    }
+
+    if (releaseClosingIdx >= 0) {
+      console.log('[withLiveKitAndroid] Release buildType dikonfigurasi memakai signingConfigs.debug.');
+    } else {
+      console.warn('[withLiveKitAndroid] Blok buildTypes.release tidak ditemukan di app/build.gradle.');
+    }
+
+    mod.modResults.contents = lines.join(eol);
+    return mod;
+  });
+}
+
+function withWebRTCProguardRules(config) {
+  return withDangerousMod(config, [
+    'android',
+    async (mod) => {
+      const proguardPath = path.join(
+        mod.modRequest.platformProjectRoot,
+        'app',
+        'proguard-rules.pro'
+      );
+      const marker = '# ZoomAU LiveKit & WebRTC Keep Rules';
+      const rules = [
+        '',
+        marker,
+        '-keep class org.webrtc.** { *; }',
+        '-keep class livekit.** { *; }',
+        '-keep class io.livekit.** { *; }',
+        '-keep class com.livekit.** { *; }',
+        '-keep class com.oney.WebRTCModule.** { *; }',
+        '',
+      ].join('\n');
+
+      if (fs.existsSync(proguardPath)) {
+        const existing = fs.readFileSync(proguardPath, 'utf8');
+        if (!existing.includes(marker)) {
+          fs.writeFileSync(proguardPath, existing + rules, 'utf8');
+          console.log('[withLiveKitAndroid] Keep rules WebRTC/LiveKit ditambahkan ke proguard-rules.pro.');
+        }
+      }
+      return mod;
+    },
+  ]);
+}
+
 module.exports = function withLiveKitAndroid(config) {
   config = withLiveKitManifest(config);
   config = withLiveKitMainApplication(config);
+  config = withReleaseDebugSigning(config);
+  config = withWebRTCProguardRules(config);
   return config;
 };

@@ -58,14 +58,14 @@ jobs:
             fi
           done
 
-      - name: Build Debug APK with Gradle
+      - name: Build Standalone Release APK with Gradle
         working-directory: zoomau-native/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Upload ZoomAU Native APK artifact
+      - name: Upload ZoomAU Native Release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: zoomau-native-apk
-          path: zoomau-native/android/app/build/outputs/apk/debug/app-debug.apk
+          path: zoomau-native/android/app/build/outputs/apk/release/app-release.apk
