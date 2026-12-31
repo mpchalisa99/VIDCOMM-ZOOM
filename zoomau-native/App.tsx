@@ -1,0 +1,1890 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  PermissionsAndroid,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Clipboard from 'expo-clipboard';
+import * as Linking from 'expo-linking';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  AndroidAudioTypePresets,
+  AudioSession,
+  LiveKitRoom,
+  type TrackReferenceOrPlaceholder,
+  VideoTrack,
+  isTrackReference,
+  useConnectionState,
+  useLocalParticipant,
+  useParticipants,
+  useTracks,
+} from '@livekit/react-native';
+import { ConnectionState, LocalVideoTrack, Track } from 'livekit-client';
+
+import {
+  DEFAULT_ROOM_NAME,
+  DEFAULT_SANDI,
+  LIVEKIT_SERVER_URL,
+  PHONETIC_CHANNELS,
+  STORAGE_KEYS,
+  type PhoneticChannel,
+  formatChannelRoomName,
+  getSessionKeyStorageKey,
+  normalizeChannel,
+  normalizeSessionKey,
+} from './src/constants';
+import {
+  type ChannelStatusMap,
+  fetchChannelStatuses,
+  requestLiveKitToken,
+} from './src/api';
+import {
+  DEFAULT_THEME_ID,
+  FONT_MONO,
+  FONT_SANS,
+  FONT_SANS_MEDIUM,
+  THEMES,
+  type ThemeId,
+  type ZoomAuTheme,
+} from './src/themes';
+import {
+  type ParticipantItemInfo,
+  ParticipantsModal,
+  SettingsModal,
+  ShareModal,
+} from './src/components';
+
+const APP_ICON = require('./assets/icon.png');
+
+interface ActiveCallSession {
+  token: string;
+  serverUrl: string;
+  roomName: string;
+  rawRoomInput: string;
+  participantName: string;
+  sandi: string;
+  channel: PhoneticChannel;
+  sessionKey: string;
+  isHost: boolean;
+}
+
+/**
+ * Meminta seluruh izin runtime Android yang diperlukan ZoomAU Native
+ * (Kamera, Mikrofon, Lokasi, dan Notifikasi Android 13+ untuk Foreground Service MediaProjection)
+ */
+async function requestAndroidPermissions(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const perms: (typeof PermissionsAndroid.PERMISSIONS)[keyof typeof PermissionsAndroid.PERMISSIONS][] = [
+      PermissionsAndroid.PERMISSIONS.CAMERA,
+      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+    ];
+    if (Platform.Version >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
+      perms.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    }
+    const results = await PermissionsAndroid.requestMultiple(perms);
+    const camOk =
+      results[PermissionsAndroid.PERMISSIONS.CAMERA] === PermissionsAndroid.RESULTS.GRANTED;
+    const micOk =
+      results[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] === PermissionsAndroid.RESULTS.GRANTED;
+    return camOk && micOk;
+  } catch (err) {
+    console.warn('[Permissions] Gagal meminta izin Android:', err);
+    return false;
+  }
+}
+
+/**
+ * Kartu Video / Placeholder Peserta (mendukung Kamera & ScreenShare Native)
+ */
+function ParticipantVideoCard({
+  trackRef,
+  theme,
+  compact = false,
+  isFocused = false,
+  onPress,
+}: {
+  trackRef: TrackReferenceOrPlaceholder;
+  theme: ZoomAuTheme;
+  compact?: boolean;
+  isFocused?: boolean;
+  onPress?: () => void;
+}) {
+  const { participant, source } = trackRef;
+  const isScreenShare = source === Track.Source.ScreenShare;
+  const isSpeaking = participant.isSpeaking;
+  const displayName = participant.name || participant.identity || 'Peserta';
+  const initials = displayName.slice(0, 2).toUpperCase();
+  const hasLiveVideo =
+    isTrackReference(trackRef) &&
+    Boolean(trackRef.publication?.track) &&
+    !trackRef.publication.isMuted;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.92}
+      onPress={onPress}
+      style={[
+        styles.videoCard,
+        {
+          backgroundColor: theme.tileBg,
+          borderColor: isScreenShare
+            ? '#38BDF8'
+            : isSpeaking
+            ? theme.speakingBorder
+            : isFocused
+            ? theme.accent
+            : theme.tileBorder,
+          borderWidth: isSpeaking || isScreenShare ? 2 : 1,
+        },
+      ]}
+    >
+      {hasLiveVideo ? (
+        <VideoTrack
+          trackRef={trackRef}
+          style={StyleSheet.absoluteFill}
+          objectFit={isScreenShare ? 'contain' : 'cover'}
+          mirror={participant.isLocal && !isScreenShare}
+        />
+      ) : (
+        <View style={[styles.placeholderCenter, { backgroundColor: theme.tileBg }]}>
+          <View
+            style={[
+              styles.avatarCircle,
+              compact ? styles.avatarCircleSmall : styles.avatarCircleLarge,
+              {
+                backgroundColor: theme.badgeBg,
+                borderColor: isSpeaking ? theme.speakingBorder : theme.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.avatarText,
+                compact ? { fontSize: 14 } : { fontSize: 26 },
+                { color: theme.text },
+              ]}
+            >
+              {initials}
+            </Text>
+          </View>
+          {!compact && (
+            <Text
+              style={[styles.placeholderSubtitle, { color: theme.textMuted }]}
+              numberOfLines={1}
+            >
+              Kamera nonaktif
+            </Text>
+          )}
+        </View>
+      )}
+
+      {/* Label Peserta & Indikator Mic/Share */}
+      <View
+        style={[
+          styles.tileOverlayBar,
+          compact && { paddingHorizontal: 6, paddingVertical: 3 },
+        ]}
+      >
+        <View style={styles.tileNameWrap}>
+          {isScreenShare && (
+            <MaterialCommunityIcons
+              name="monitor-share"
+              size={compact ? 11 : 13}
+              color="#38BDF8"
+            />
+          )}
+          <Ionicons
+            name={participant.isMicrophoneEnabled ? 'mic' : 'mic-off'}
+            size={compact ? 11 : 13}
+            color={participant.isMicrophoneEnabled ? '#22C55E' : '#EF4444'}
+          />
+          <Text
+            style={[styles.tileNameText, compact && { fontSize: 10 }]}
+            numberOfLines={1}
+          >
+            {isScreenShare ? `Layar: ${displayName}` : displayName}
+            {participant.isLocal && !isScreenShare ? ' (Anda)' : ''}
+          </Text>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+/**
+ * Layar Aktif di Dalam Ruang Rapat LiveKit
+ */
+function ActiveCallRoom({
+  session,
+  theme,
+  onSelectTheme,
+  onLeave,
+}: {
+  session: ActiveCallSession;
+  theme: ZoomAuTheme;
+  onSelectTheme: (themeId: ThemeId) => void;
+  onLeave: () => void;
+}) {
+  const { width, height } = useWindowDimensions();
+  const isTablet = width >= 720;
+  const isLandscape = width > height;
+
+  const connectionState = useConnectionState();
+  const participants = useParticipants();
+  const {
+    localParticipant,
+    isMicrophoneEnabled,
+    isCameraEnabled,
+    isScreenShareEnabled,
+  } = useLocalParticipant();
+
+  const tracks = useTracks([
+    { source: Track.Source.ScreenShare, withPlaceholder: false },
+    { source: Track.Source.Camera, withPlaceholder: true },
+  ]);
+
+  const [viewMode, setViewMode] = useState<'speaker' | 'gallery'>('speaker');
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const [isSwitchingCam, setIsSwitchingCam] = useState(false);
+  const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [statusBanner, setStatusBanner] = useState<string>('');
+  const [keyCopied, setKeyCopied] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [showParticipants, setShowParticipants] = useState(false);
+
+  const getTrackKey = (t: TrackReferenceOrPlaceholder) =>
+    `${t.participant.identity}-${t.source}`;
+
+  // Prioritaskan ScreenShare agar presentasi di Samsung Galaxy Tab S8 / HP tampil penuh otomatis
+  const activeScreenShareTrack = useMemo(
+    () => tracks.find((t) => t.source === Track.Source.ScreenShare && isTrackReference(t)),
+    [tracks]
+  );
+
+  const primaryTrack = useMemo(() => {
+    if (pinnedKey) {
+      const found = tracks.find((t) => getTrackKey(t) === pinnedKey);
+      if (found) return found;
+    }
+    if (activeScreenShareTrack) return activeScreenShareTrack;
+    const remoteSpeaking = tracks.find(
+      (t) => !t.participant.isLocal && t.participant.isSpeaking
+    );
+    if (remoteSpeaking) return remoteSpeaking;
+    const firstRemote = tracks.find((t) => !t.participant.isLocal);
+    return firstRemote || tracks[0];
+  }, [tracks, pinnedKey, activeScreenShareTrack]);
+
+  const ribbonTracks = useMemo(() => {
+    if (!primaryTrack) return [];
+    const primaryId = getTrackKey(primaryTrack);
+    return tracks.filter((t) => getTrackKey(t) !== primaryId);
+  }, [tracks, primaryTrack]);
+
+  const participantList: ParticipantItemInfo[] = useMemo(
+    () =>
+      participants.map((p) => ({
+        identity: p.identity,
+        name: p.name || p.identity,
+        isLocal: p.isLocal,
+        isMicOn: p.isMicrophoneEnabled,
+        isCamOn: p.isCameraEnabled,
+        isScreenSharing: p.isScreenShareEnabled,
+        isSpeaking: p.isSpeaking,
+      })),
+    [participants]
+  );
+
+  const showTempBanner = useCallback((msg: string) => {
+    setStatusBanner(msg);
+    setTimeout(() => {
+      setStatusBanner((prev) => (prev === msg ? '' : prev));
+    }, 4500);
+  }, []);
+
+  const handleToggleMic = useCallback(async () => {
+    try {
+      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+    } catch (err) {
+      console.warn('[Mic] Gagal mengubah status mikrofon:', err);
+      showTempBanner('Gagal mengatur mikrofon. Periksa izin aplikasi.');
+    }
+  }, [localParticipant, isMicrophoneEnabled, showTempBanner]);
+
+  const handleToggleCam = useCallback(async () => {
+    try {
+      await localParticipant.setCameraEnabled(!isCameraEnabled);
+    } catch (err) {
+      console.warn('[Kamera] Gagal mengubah status kamera:', err);
+      showTempBanner('Gagal mengatur kamera. Periksa izin aplikasi.');
+    }
+  }, [localParticipant, isCameraEnabled, showTempBanner]);
+
+  const handleFlipCamera = useCallback(async () => {
+    if (isSwitchingCam) return;
+    setIsSwitchingCam(true);
+    try {
+      const pub = localParticipant.getTrackPublication(Track.Source.Camera);
+      const localTrack = pub?.track;
+      const mediaTrack = localTrack?.mediaStreamTrack as
+        | { _switchCamera?: () => void }
+        | undefined;
+
+      if (mediaTrack && typeof mediaTrack._switchCamera === 'function') {
+        // Native @livekit/react-native-webrtc: flip instan tanpa renegotiation
+        mediaTrack._switchCamera();
+        setFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
+      } else if (localTrack && localTrack instanceof LocalVideoTrack) {
+        const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+        await localTrack.restartTrack({ facingMode: nextFacing });
+        setFacingMode(nextFacing);
+      } else {
+        showTempBanner('Nyalakan kamera terlebih dahulu untuk membalik lensa.');
+      }
+    } catch (err) {
+      console.warn('[FlipKamera] Gagal membalik kamera:', err);
+      showTempBanner('Gagal membalik kamera depan/belakang.');
+    } finally {
+      setIsSwitchingCam(false);
+    }
+  }, [isSwitchingCam, localParticipant, facingMode, showTempBanner]);
+
+  const handleToggleScreenShare = useCallback(async () => {
+    try {
+      const nextState = !isScreenShareEnabled;
+      await localParticipant.setScreenShareEnabled(nextState);
+      if (nextState) {
+        showTempBanner('Berbagi layar aktif (Android MediaProjection).');
+      }
+    } catch (err) {
+      console.warn('[ScreenShare Native] Error:', err);
+      showTempBanner(
+        'Izin berbagi layar dibatalkan atau ditolak oleh sistem Android.'
+      );
+    }
+  }, [localParticipant, isScreenShareEnabled, showTempBanner]);
+
+  const handleCopyKey = useCallback(async () => {
+    if (!session.sessionKey) return;
+    await Clipboard.setStringAsync(session.sessionKey);
+    setKeyCopied(true);
+    setTimeout(() => setKeyCopied(false), 2000);
+  }, [session.sessionKey]);
+
+  const stateLabel =
+    connectionState === ConnectionState.Connected
+      ? 'Terhubung'
+      : connectionState === ConnectionState.Reconnecting
+      ? 'Menyambung ulang...'
+      : connectionState === ConnectionState.Connecting
+      ? 'Menghubungkan...'
+      : 'Terputus';
+
+  const galleryColumns = isTablet || isLandscape ? 3 : 2;
+  const tileWidthPercent = galleryColumns === 3 ? '31.5%' : '48%';
+
+  return (
+    <View style={styles.flex1}>
+      {/* 1. HEADER ATAS (2 BARIS RAPI, TIDAK TERPOTONG DI HP MAUPUN GALAXY TAB S8) */}
+      <View
+        style={[
+          styles.callHeader,
+          { backgroundColor: theme.barBg, borderBottomColor: theme.barBorder },
+        ]}
+      >
+        <View style={styles.callHeaderRow1}>
+          <View style={styles.callHeaderBrand}>
+            <Image source={APP_ICON} style={styles.headerLogo} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                style={[styles.headerTitle, { color: theme.text }]}
+                numberOfLines={1}
+              >
+                ZoomAU · {session.roomName}
+              </Text>
+              <View style={styles.headerSubRow}>
+                <Text
+                  style={[styles.headerSubText, { color: theme.textMuted }]}
+                  numberOfLines={1}
+                >
+                  {session.participantName} (Anda)
+                </Text>
+                <Text style={[styles.headerSubText, { color: theme.textMuted }]}>·</Text>
+                <View style={styles.statusDotRow}>
+                  <View
+                    style={[
+                      styles.statusDot,
+                      {
+                        backgroundColor:
+                          connectionState === ConnectionState.Connected
+                            ? '#22C55E'
+                            : '#F59E0B',
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.headerSubText,
+                      {
+                        color:
+                          connectionState === ConnectionState.Connected
+                            ? '#22C55E'
+                            : '#F59E0B',
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    {stateLabel}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* Satu Tombol Pengaturan (Ikon Gear) */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setShowSettings(true)}
+            style={[
+              styles.headerSettingsBtn,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Ionicons name="settings-sharp" size={18} color={theme.accent} />
+            {isTablet && (
+              <Text style={[styles.headerSettingsText, { color: theme.text }]}>
+                Pengaturan
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.callHeaderRow2}>
+          <View
+            style={[
+              styles.headerBadge,
+              { backgroundColor: theme.surfaceSubtle, borderColor: theme.accent },
+            ]}
+          >
+            <Text style={[styles.headerBadgeText, { color: theme.accent }]}>
+              CHANNEL: {session.channel.toUpperCase()}
+            </Text>
+          </View>
+
+          {session.sessionKey ? (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleCopyKey}
+              style={[
+                styles.headerBadge,
+                styles.rowCenterTight,
+                { backgroundColor: theme.badgeBg, borderColor: theme.accent },
+              ]}
+            >
+              <Text style={[styles.headerKeyCode, { color: theme.badgeText }]}>
+                Key: {session.sessionKey}
+              </Text>
+              <Ionicons
+                name={keyCopied ? 'checkmark' : 'copy-outline'}
+                size={12}
+                color={keyCopied ? '#22C55E' : theme.badgeText}
+              />
+            </TouchableOpacity>
+          ) : null}
+
+          {session.isHost && (
+            <View style={[styles.headerBadge, styles.hostBadge]}>
+              <MaterialCommunityIcons name="crown" size={11} color="#FBBF24" />
+              <Text style={styles.hostBadgeText}>HOST</Text>
+            </View>
+          )}
+
+          {isScreenShareEnabled && (
+            <View style={[styles.headerBadge, styles.shareActiveBadge]}>
+              <MaterialCommunityIcons name="monitor-share" size={11} color="#38BDF8" />
+              <Text style={styles.shareActiveBadgeText}>SHARE AKTIF</Text>
+            </View>
+          )}
+        </View>
+      </View>
+
+      {/* Banner notifikasi singkat */}
+      {statusBanner ? (
+        <View style={styles.noticeBanner}>
+          <Ionicons name="information-circle" size={16} color="#FDE68A" />
+          <Text style={styles.noticeBannerText}>{statusBanner}</Text>
+        </View>
+      ) : null}
+
+      {/* 2. AREA VIDEO UTAMA (FOKUS / GALERI) */}
+      <View style={styles.stageContainer}>
+        {viewMode === 'gallery' ? (
+          <ScrollView contentContainerStyle={styles.galleryScroll}>
+            <View style={styles.galleryGrid}>
+              {tracks.map((t) => (
+                <View
+                  key={getTrackKey(t)}
+                  style={[
+                    styles.galleryTileWrap,
+                    { width: tileWidthPercent, aspectRatio: isLandscape ? 16 / 10 : 3 / 4 },
+                  ]}
+                >
+                  <ParticipantVideoCard
+                    trackRef={t}
+                    theme={theme}
+                    onPress={() => {
+                      setPinnedKey(getTrackKey(t));
+                      setViewMode('speaker');
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        ) : (
+          <View style={styles.flex1}>
+            {/* Ribbon thumbnail peserta lain di atas */}
+            {ribbonTracks.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.ribbonScroll}
+                contentContainerStyle={styles.ribbonContent}
+              >
+                {ribbonTracks.map((t) => (
+                  <View key={getTrackKey(t)} style={styles.ribbonTile}>
+                    <ParticipantVideoCard
+                      trackRef={t}
+                      theme={theme}
+                      compact
+                      isFocused={pinnedKey === getTrackKey(t)}
+                      onPress={() => setPinnedKey(getTrackKey(t))}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+
+            {/* Video Fokus Utama (atau ScreenShare aktif) */}
+            <View style={styles.primaryVideoWrap}>
+              {primaryTrack ? (
+                <ParticipantVideoCard
+                  trackRef={primaryTrack}
+                  theme={theme}
+                  isFocused
+                />
+              ) : (
+                <View style={styles.placeholderCenter}>
+                  <ActivityIndicator size="large" color={theme.accent} />
+                  <Text style={[styles.placeholderSubtitle, { color: theme.textMuted }]}>
+                    Menunggu peserta bergabung...
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* 3. FLOATING TOOLBAR BAWAH (7 TOMBOL UTAMA: Mic, Kamera, Flip, Layar, Peserta, Pengaturan, Keluar) */}
+      <View style={styles.bottomBarWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[
+            styles.bottomBar,
+            {
+              backgroundColor: theme.barBg,
+              borderColor: theme.barBorder,
+            },
+          ]}
+        >
+          {/* 1. MIC */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handleToggleMic}
+            style={[
+              styles.ctrlBtn,
+              !isMicrophoneEnabled && styles.ctrlBtnDanger,
+            ]}
+          >
+            <Ionicons
+              name={isMicrophoneEnabled ? 'mic' : 'mic-off'}
+              size={22}
+              color={isMicrophoneEnabled ? '#22C55E' : '#FFFFFF'}
+            />
+            <Text style={[styles.ctrlLabel, { color: isMicrophoneEnabled ? theme.text : '#FFFFFF' }]}>
+              Mic
+            </Text>
+          </TouchableOpacity>
+
+          {/* 2. KAMERA */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handleToggleCam}
+            style={[styles.ctrlBtn, !isCameraEnabled && styles.ctrlBtnDanger]}
+          >
+            <Ionicons
+              name={isCameraEnabled ? 'videocam' : 'videocam-off'}
+              size={22}
+              color={isCameraEnabled ? '#22C55E' : '#FFFFFF'}
+            />
+            <Text style={[styles.ctrlLabel, { color: isCameraEnabled ? theme.text : '#FFFFFF' }]}>
+              Kamera
+            </Text>
+          </TouchableOpacity>
+
+          {/* 3. FLIP KAMERA */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            disabled={isSwitchingCam}
+            onPress={handleFlipCamera}
+            style={styles.ctrlBtn}
+          >
+            <Ionicons
+              name="camera-reverse-outline"
+              size={22}
+              color={theme.text}
+            />
+            <Text style={[styles.ctrlLabel, { color: theme.text }]}>Flip</Text>
+          </TouchableOpacity>
+
+          {/* 4. LAYAR (SHARE SCREEN NATIVE ANDROID MEDIAPROJECTION) */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handleToggleScreenShare}
+            style={[
+              styles.ctrlBtn,
+              isScreenShareEnabled && styles.ctrlBtnDanger,
+              !isScreenShareEnabled && {
+                backgroundColor: 'rgba(37, 99, 235, 0.25)',
+                borderWidth: 1,
+                borderColor: 'rgba(96, 165, 250, 0.45)',
+              },
+            ]}
+          >
+            <MaterialCommunityIcons
+              name={isScreenShareEnabled ? 'stop-circle-outline' : 'monitor-share'}
+              size={22}
+              color={isScreenShareEnabled ? '#FFFFFF' : '#60A5FA'}
+            />
+            <Text
+              style={[
+                styles.ctrlLabel,
+                { color: isScreenShareEnabled ? '#FFFFFF' : '#BFDBFE' },
+              ]}
+            >
+              {isScreenShareEnabled ? 'Berhenti' : 'Layar'}
+            </Text>
+          </TouchableOpacity>
+
+          {/* 5. PESERTA */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setShowParticipants(true)}
+            style={styles.ctrlBtn}
+          >
+            <View>
+              <Ionicons name="people-outline" size={22} color={theme.text} />
+              <View style={[styles.countBadge, { backgroundColor: theme.accent }]}>
+                <Text style={[styles.countBadgeText, { color: theme.accentText }]}>
+                  {participants.length}
+                </Text>
+              </View>
+            </View>
+            <Text style={[styles.ctrlLabel, { color: theme.text }]}>Peserta</Text>
+          </TouchableOpacity>
+
+          {/* 6. PENGATURAN (TUNGGAL: 6 TEMA, LAYOUT, KEY & SHARE) */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setShowSettings(true)}
+            style={styles.ctrlBtn}
+          >
+            <Ionicons name="settings-outline" size={22} color={theme.accent} />
+            <Text style={[styles.ctrlLabel, { color: theme.text }]}>Pengaturan</Text>
+          </TouchableOpacity>
+
+          {/* 7. KELUAR */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={onLeave}
+            style={[styles.ctrlBtn, styles.ctrlBtnLeave]}
+          >
+            <MaterialCommunityIcons name="phone-hangup" size={22} color="#FFFFFF" />
+            <Text style={[styles.ctrlLabel, { color: '#FFFFFF' }]}>Keluar</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+
+      {/* Modals */}
+      <SettingsModal
+        visible={showSettings}
+        onClose={() => setShowSettings(false)}
+        theme={theme}
+        onSelectTheme={onSelectTheme}
+        inCall
+        viewMode={viewMode}
+        onChangeViewMode={setViewMode}
+        activeChannel={session.channel}
+        roomName={session.roomName}
+        sessionKey={session.sessionKey}
+        isHost={session.isHost}
+        isScreenSharing={isScreenShareEnabled}
+        onOpenShare={() => setShowShare(true)}
+      />
+
+      <ShareModal
+        visible={showShare}
+        onClose={() => setShowShare(false)}
+        theme={theme}
+        room={session.rawRoomInput}
+        channel={session.channel}
+        sessionKey={session.sessionKey}
+        sandi={session.sandi}
+      />
+
+      <ParticipantsModal
+        visible={showParticipants}
+        onClose={() => setShowParticipants(false)}
+        theme={theme}
+        participants={participantList}
+        channel={session.channel}
+        onOpenShare={() => setShowShare(true)}
+      />
+    </View>
+  );
+}
+
+/**
+ * Komponen Utama ZoomAU Native
+ */
+export default function App() {
+  const [themeId, setThemeId] = useState<ThemeId>(DEFAULT_THEME_ID);
+  const theme = THEMES[themeId] || THEMES.tactical;
+
+  const [callsign, setCallsign] = useState('');
+  const [roomName, setRoomName] = useState(DEFAULT_ROOM_NAME);
+  const [sandi, setSandi] = useState(DEFAULT_SANDI);
+  const [showSandi, setShowSandi] = useState(false);
+
+  const [selectedChannel, setSelectedChannel] = useState<PhoneticChannel>('alpha');
+  const [channelKeyInput, setChannelKeyInput] = useState('');
+  const [channelStatuses, setChannelStatuses] = useState<ChannelStatusMap>({});
+  const [isLoadingChannels, setIsLoadingChannels] = useState(false);
+  const [channelStatusNote, setChannelStatusNote] = useState('');
+
+  const [isJoining, setIsJoining] = useState(false);
+  const [joinError, setJoinError] = useState('');
+  const [activeSession, setActiveSession] = useState<ActiveCallSession | null>(null);
+
+  const [showLobbySettings, setShowLobbySettings] = useState(false);
+  const [showLobbyShare, setShowLobbyShare] = useState(false);
+
+  const pendingUrlKeyRef = useRef('');
+
+  // Konfigurasi AudioSession Android (mode komunikasi + speaker aktif)
+  useEffect(() => {
+    let active = true;
+    const initAudio = async () => {
+      try {
+        await AudioSession.configureAudio({
+          android: {
+            preferredOutputList: ['speaker'],
+            audioTypeOptions: AndroidAudioTypePresets.communication,
+          },
+          ios: {
+            defaultOutput: 'speaker',
+          },
+        });
+        if (active) {
+          await AudioSession.startAudioSession();
+        }
+      } catch (err) {
+        console.warn('[AudioSession] Gagal inisialisasi:', err);
+      }
+    };
+    initAudio();
+    return () => {
+      active = false;
+      AudioSession.stopAudioSession().catch(() => {});
+    };
+  }, []);
+
+  // Keep screen awake saat berada di dalam rapat
+  useEffect(() => {
+    if (activeSession) {
+      activateKeepAwakeAsync('zoomau-call').catch(() => {});
+    } else {
+      deactivateKeepAwake('zoomau-call').catch(() => {});
+    }
+  }, [activeSession]);
+
+  // Muat preferensi lokal (tema, callsign, room, sandi, channel terakhir)
+  useEffect(() => {
+    const loadSaved = async () => {
+      try {
+        const [savedTheme, savedCallsign, savedRoom, savedSandi, savedChannel] =
+          await Promise.all([
+            AsyncStorage.getItem(STORAGE_KEYS.theme),
+            AsyncStorage.getItem(STORAGE_KEYS.callsign),
+            AsyncStorage.getItem(STORAGE_KEYS.roomName),
+            AsyncStorage.getItem(STORAGE_KEYS.sandi),
+            AsyncStorage.getItem(STORAGE_KEYS.lastChannel),
+          ]);
+        if (savedTheme && savedTheme in THEMES) setThemeId(savedTheme as ThemeId);
+        if (savedCallsign) setCallsign(savedCallsign);
+        if (savedRoom) setRoomName(savedRoom);
+        if (savedSandi) setSandi(savedSandi);
+        const normCh = normalizeChannel(savedChannel);
+        if (normCh) setSelectedChannel(normCh);
+      } catch (err) {
+        console.warn('[Storage] Gagal memuat preferensi:', err);
+      }
+    };
+    loadSaved();
+  }, []);
+
+  // Isi otomatis Key tersimpan ketika channel berubah
+  useEffect(() => {
+    if (pendingUrlKeyRef.current) {
+      setChannelKeyInput(pendingUrlKeyRef.current);
+      pendingUrlKeyRef.current = '';
+      return;
+    }
+    AsyncStorage.getItem(getSessionKeyStorageKey(selectedChannel))
+      .then((savedKey) => {
+        setChannelKeyInput(normalizeSessionKey(savedKey));
+      })
+      .catch(() => setChannelKeyInput(''));
+  }, [selectedChannel]);
+
+  // Tangani deep link undangan (zoomau:// atau https://vidcomm-zoom.vercel.app/?channel=...&key=...)
+  useEffect(() => {
+    const applyIncomingUrl = (rawUrl: string | null) => {
+      if (!rawUrl) return;
+      try {
+        const parsed = Linking.parse(rawUrl);
+        const q = parsed.queryParams || {};
+        const urlChannel = normalizeChannel(q.channel);
+        const urlRoom = typeof q.room === 'string' ? q.room.trim() : '';
+        const urlSandi =
+          typeof q.sandi === 'string'
+            ? q.sandi.trim()
+            : typeof q.pwd === 'string'
+            ? q.pwd.trim()
+            : '';
+        const urlKey = normalizeSessionKey(q.key || q.sessionKey);
+
+        if (urlRoom) setRoomName(urlRoom);
+        if (urlSandi) setSandi(urlSandi);
+        if (urlKey) {
+          pendingUrlKeyRef.current = urlKey;
+          setChannelKeyInput(urlKey);
+        }
+        if (urlChannel) setSelectedChannel(urlChannel);
+      } catch (err) {
+        console.warn('[DeepLink] Gagal parsing URL:', err);
+      }
+    };
+
+    Linking.getInitialURL().then(applyIncomingUrl).catch(() => {});
+    const sub = Linking.addEventListener('url', ({ url }) => applyIncomingUrl(url));
+    return () => sub.remove();
+  }, []);
+
+  // Ambil status real-time 8 channel fonetik setiap 10 detik saat berada di Lobby
+  const refreshChannelStatuses = useCallback(async (silent = false) => {
+    if (!silent) setIsLoadingChannels(true);
+    try {
+      const data = await fetchChannelStatuses();
+      setChannelStatuses(data.channels);
+      setChannelStatusNote('');
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal memuat status channel.';
+      setChannelStatusNote(message);
+    } finally {
+      if (!silent) setIsLoadingChannels(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSession) return;
+    refreshChannelStatuses(false);
+    const interval = setInterval(() => refreshChannelStatuses(true), 10000);
+    return () => clearInterval(interval);
+  }, [activeSession, refreshChannelStatuses]);
+
+  const handleSelectTheme = useCallback(async (nextTheme: ThemeId) => {
+    setThemeId(nextTheme);
+    AsyncStorage.setItem(STORAGE_KEYS.theme, nextTheme).catch(() => {});
+  }, []);
+
+  const selectedStatus = channelStatuses[selectedChannel];
+  const isSelectedLocked = Boolean(selectedStatus?.locked);
+  const previewFullRoomName = useMemo(
+    () => formatChannelRoomName(selectedChannel, roomName),
+    [selectedChannel, roomName]
+  );
+
+  const handleJoinMeeting = useCallback(async () => {
+    const cleanCallsign = callsign.trim();
+    const cleanRoom = roomName.trim() || DEFAULT_ROOM_NAME;
+    const cleanSandi = sandi.trim() || DEFAULT_SANDI;
+    const cleanKey = normalizeSessionKey(channelKeyInput);
+
+    if (!cleanCallsign) {
+      setJoinError('Masukkan Callsign / Nama Anda terlebih dahulu.');
+      return;
+    }
+
+    if (isSelectedLocked && cleanKey.length < 6) {
+      setJoinError('Channel sedang aktif. Masukkan Key 6 karakter dari Host.');
+      return;
+    }
+
+    setJoinError('');
+    setIsJoining(true);
+
+    try {
+      const permsOk = await requestAndroidPermissions();
+      if (!permsOk && Platform.OS === 'android') {
+        Alert.alert(
+          'Izin Diperlukan',
+          'Aktifkan izin Kamera dan Mikrofon di pengaturan Android agar panggilan berjalan normal.'
+        );
+      }
+
+      const tokenData = await requestLiveKitToken({
+        roomName: cleanRoom,
+        participantName: cleanCallsign,
+        sandi: cleanSandi,
+        channel: selectedChannel,
+        sessionKey: cleanKey,
+      });
+
+      const resolvedChannel = normalizeChannel(tokenData.channel) || selectedChannel;
+      const resolvedKey = normalizeSessionKey(tokenData.sessionKey || cleanKey);
+
+      await Promise.all([
+        AsyncStorage.setItem(STORAGE_KEYS.callsign, cleanCallsign),
+        AsyncStorage.setItem(STORAGE_KEYS.roomName, cleanRoom),
+        AsyncStorage.setItem(STORAGE_KEYS.sandi, cleanSandi),
+        AsyncStorage.setItem(STORAGE_KEYS.lastChannel, resolvedChannel),
+        resolvedKey
+          ? AsyncStorage.setItem(getSessionKeyStorageKey(resolvedChannel), resolvedKey)
+          : Promise.resolve(),
+      ]);
+
+      setActiveSession({
+        token: tokenData.token,
+        serverUrl: tokenData.serverUrl || LIVEKIT_SERVER_URL,
+        roomName: tokenData.roomName,
+        rawRoomInput: cleanRoom,
+        participantName: tokenData.participantName || cleanCallsign,
+        sandi: cleanSandi,
+        channel: resolvedChannel,
+        sessionKey: resolvedKey,
+        isHost: tokenData.isHost,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal bergabung ke rapat ZoomAU.';
+      setJoinError(message);
+      refreshChannelStatuses(true);
+    } finally {
+      setIsJoining(false);
+    }
+  }, [
+    callsign,
+    roomName,
+    sandi,
+    channelKeyInput,
+    selectedChannel,
+    isSelectedLocked,
+    refreshChannelStatuses,
+  ]);
+
+  const handleLeaveCall = useCallback(() => {
+    setActiveSession(null);
+    refreshChannelStatuses(false);
+  }, [refreshChannelStatuses]);
+
+  return (
+    <SafeAreaProvider>
+      <LinearGradient
+        colors={[theme.gradientColors[0], theme.gradientColors[1], theme.gradientColors[2]]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.flex1}
+      >
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.flex1} edges={['top', 'left', 'right', 'bottom']}>
+          {activeSession ? (
+            <LiveKitRoom
+              serverUrl={activeSession.serverUrl}
+              token={activeSession.token}
+              connect={true}
+              audio={true}
+              video={true}
+              options={{
+                adaptiveStream: true,
+                dynacast: true,
+              }}
+              onDisconnected={handleLeaveCall}
+              onError={(err) => {
+                console.warn('[LiveKitRoom Error]:', err);
+              }}
+            >
+              <ActiveCallRoom
+                session={activeSession}
+                theme={theme}
+                onSelectTheme={handleSelectTheme}
+                onLeave={handleLeaveCall}
+              />
+            </LiveKitRoom>
+          ) : (
+            <KeyboardAvoidingView
+              style={styles.flex1}
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            >
+              <ScrollView
+                contentContainerStyle={styles.lobbyScroll}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                <View
+                  style={[
+                    styles.lobbyCard,
+                    { backgroundColor: theme.surface, borderColor: theme.border },
+                  ]}
+                >
+                  {/* Header Lobby */}
+                  <View style={styles.lobbyHeader}>
+                    <View style={styles.lobbyBrandRow}>
+                      <Image source={APP_ICON} style={styles.lobbyLogo} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.lobbyTitle, { color: theme.text }]}>
+                          ZoomAU Native
+                        </Text>
+                        <Text style={[styles.lobbySubtitle, { color: theme.textMuted }]}>
+                          Tactical Vidcomm · Share Screen MediaProjection
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => setShowLobbySettings(true)}
+                      style={[
+                        styles.lobbyGearBtn,
+                        { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
+                      ]}
+                    >
+                      <Ionicons name="settings-sharp" size={20} color={theme.accent} />
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Input Callsign & Nama Ruang */}
+                  <View style={styles.formGroup}>
+                    <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
+                      CALLSIGN / NAMA PESERTA
+                    </Text>
+                    <TextInput
+                      value={callsign}
+                      onChangeText={setCallsign}
+                      placeholder="Contoh: KAPTEN BUDI / POSKO-1"
+                      placeholderTextColor={theme.textMuted}
+                      autoCapitalize="characters"
+                      style={[
+                        styles.textInput,
+                        {
+                          backgroundColor: theme.inputBg,
+                          borderColor: theme.inputBorder,
+                          color: theme.text,
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  <View style={styles.lobbyTwoCol}>
+                    <View style={[styles.formGroup, { flex: 1 }]}>
+                      <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
+                        NAMA RUANG
+                      </Text>
+                      <TextInput
+                        value={roomName}
+                        onChangeText={setRoomName}
+                        placeholder="yes"
+                        placeholderTextColor={theme.textMuted}
+                        autoCapitalize="none"
+                        style={[
+                          styles.textInput,
+                          {
+                            backgroundColor: theme.inputBg,
+                            borderColor: theme.inputBorder,
+                            color: theme.text,
+                          },
+                        ]}
+                      />
+                    </View>
+
+                    <View style={[styles.formGroup, { flex: 1 }]}>
+                      <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
+                        SANDI GABUNG
+                      </Text>
+                      <View style={styles.sandiWrap}>
+                        <TextInput
+                          value={sandi}
+                          onChangeText={setSandi}
+                          placeholder="yes"
+                          placeholderTextColor={theme.textMuted}
+                          secureTextEntry={!showSandi}
+                          autoCapitalize="none"
+                          style={[
+                            styles.textInput,
+                            {
+                              backgroundColor: theme.inputBg,
+                              borderColor: theme.inputBorder,
+                              color: theme.text,
+                              paddingRight: 42,
+                            },
+                          ]}
+                        />
+                        <TouchableOpacity
+                          onPress={() => setShowSandi((prev) => !prev)}
+                          style={styles.sandiEyeBtn}
+                          hitSlop={8}
+                        >
+                          <Ionicons
+                            name={showSandi ? 'eye-off-outline' : 'eye-outline'}
+                            size={18}
+                            color={theme.textMuted}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* 8 Channel Fonetik Militer + Status Real-Time Auto-Lock */}
+                  <View style={styles.formGroup}>
+                    <View style={styles.channelHeaderRow}>
+                      <Text style={[styles.inputLabel, { color: theme.textMuted, marginBottom: 0 }]}>
+                        CHANNEL FONETIK MILITER
+                      </Text>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => refreshChannelStatuses(false)}
+                        style={styles.refreshBtn}
+                      >
+                        {isLoadingChannels ? (
+                          <ActivityIndicator size="small" color={theme.accent} />
+                        ) : (
+                          <Ionicons name="refresh" size={14} color={theme.accent} />
+                        )}
+                        <Text style={[styles.refreshText, { color: theme.accent }]}>
+                          Perbarui
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={styles.channelGrid}>
+                      {PHONETIC_CHANNELS.map((ch) => {
+                        const info = channelStatuses[ch];
+                        const locked = Boolean(info?.locked);
+                        const selected = selectedChannel === ch;
+                        const count = info?.numParticipants || 0;
+                        return (
+                          <TouchableOpacity
+                            key={ch}
+                            activeOpacity={0.85}
+                            onPress={() => {
+                              setSelectedChannel(ch);
+                              setJoinError('');
+                            }}
+                            style={[
+                              styles.channelCard,
+                              {
+                                backgroundColor: selected
+                                  ? theme.surfaceElevated
+                                  : theme.surfaceSubtle,
+                                borderColor: selected
+                                  ? theme.accent
+                                  : locked
+                                  ? 'rgba(239, 68, 68, 0.55)'
+                                  : 'rgba(34, 197, 94, 0.40)',
+                                borderWidth: selected ? 2 : 1,
+                              },
+                            ]}
+                          >
+                            <View style={styles.channelCardTop}>
+                              <Text style={[styles.channelName, { color: theme.text }]}>
+                                {ch.toUpperCase()}
+                              </Text>
+                              <View
+                                style={[
+                                  styles.channelStatusDot,
+                                  { backgroundColor: locked ? '#EF4444' : '#22C55E' },
+                                ]}
+                              />
+                            </View>
+                            <Text
+                              style={[
+                                styles.channelStatusLabel,
+                                { color: locked ? '#F87171' : '#4ADE80' },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {locked
+                                ? count > 0
+                                  ? `TERKUNCI (${count})`
+                                  : 'TERKUNCI / DIPAKAI'
+                                : 'TERSEDIA'}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    {channelStatusNote ? (
+                      <Text style={styles.statusWarnText}>{channelStatusNote}</Text>
+                    ) : null}
+
+                    {/* Input Key Channel Manual bila Channel Berstatus TERKUNCI */}
+                    {isSelectedLocked && (
+                      <View style={styles.keyInputBox}>
+                        <View style={styles.rowCenterTight}>
+                          <Ionicons name="lock-closed" size={14} color="#F87171" />
+                          <Text style={styles.keyInputTitle}>Masukkan Key Channel</Text>
+                        </View>
+                        <Text style={[styles.keyInputDesc, { color: theme.textMuted }]}>
+                          Channel sedang aktif. Masukkan Key dari Host atau masuk lewat link undangan.
+                        </Text>
+                        <TextInput
+                          value={channelKeyInput}
+                          onChangeText={(txt) => setChannelKeyInput(normalizeSessionKey(txt))}
+                          placeholder="K7M2P9"
+                          placeholderTextColor={theme.textMuted}
+                          maxLength={6}
+                          autoCapitalize="characters"
+                          style={[
+                            styles.keyTextInput,
+                            {
+                              backgroundColor: theme.inputBg,
+                              borderColor: '#F87171',
+                              color: theme.text,
+                            },
+                          ]}
+                        />
+                      </View>
+                    )}
+
+                    <Text style={[styles.roomPreviewText, { color: theme.textMuted }]}>
+                      ID Ruang LiveKit:{' '}
+                      <Text style={{ color: theme.accent, fontWeight: '700' }}>
+                        {previewFullRoomName}
+                      </Text>
+                    </Text>
+                  </View>
+
+                  {joinError ? (
+                    <View style={styles.errorBox}>
+                      <Ionicons name="alert-circle" size={18} color="#FCA5A5" />
+                      <Text style={styles.errorBoxText}>{joinError}</Text>
+                    </View>
+                  ) : null}
+
+                  {/* Tombol Gabung Rapat & Share Undangan */}
+                  <TouchableOpacity
+                    activeOpacity={0.88}
+                    disabled={isJoining}
+                    onPress={handleJoinMeeting}
+                    style={[
+                      styles.joinBtn,
+                      { backgroundColor: theme.accent, opacity: isJoining ? 0.7 : 1 },
+                    ]}
+                  >
+                    {isJoining ? (
+                      <ActivityIndicator size="small" color={theme.accentText} />
+                    ) : (
+                      <Ionicons name="videocam" size={20} color={theme.accentText} />
+                    )}
+                    <Text style={[styles.joinBtnText, { color: theme.accentText }]}>
+                      {isJoining ? 'MENGHUBUNGKAN...' : 'GABUNG RAPAT'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setShowLobbyShare(true)}
+                    style={[
+                      styles.lobbyShareBtn,
+                      { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
+                    ]}
+                  >
+                    <Ionicons name="share-social-outline" size={18} color={theme.accent} />
+                    <Text style={[styles.lobbyShareBtnText, { color: theme.text }]}>
+                      Bagikan Link (WhatsApp / Telegram / SMS)
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+
+              <SettingsModal
+                visible={showLobbySettings}
+                onClose={() => setShowLobbySettings(false)}
+                theme={theme}
+                onSelectTheme={handleSelectTheme}
+                activeChannel={selectedChannel}
+                roomName={previewFullRoomName}
+                sessionKey={channelKeyInput}
+                onOpenShare={() => setShowLobbyShare(true)}
+              />
+
+              <ShareModal
+                visible={showLobbyShare}
+                onClose={() => setShowLobbyShare(false)}
+                theme={theme}
+                room={roomName.trim() || DEFAULT_ROOM_NAME}
+                channel={selectedChannel}
+                sessionKey={channelKeyInput}
+                sandi={sandi.trim() || DEFAULT_SANDI}
+              />
+            </KeyboardAvoidingView>
+          )}
+        </SafeAreaView>
+      </LinearGradient>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex1: { flex: 1 },
+  rowCenterTight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+
+  /* Lobby */
+  lobbyScroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  lobbyCard: {
+    width: '100%',
+    maxWidth: 620,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    gap: 14,
+  },
+  lobbyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 4,
+  },
+  lobbyBrandRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  lobbyLogo: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+  },
+  lobbyTitle: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  lobbySubtitle: {
+    fontFamily: FONT_SANS,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  lobbyGearBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formGroup: {
+    gap: 6,
+  },
+  lobbyTwoCol: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  inputLabel: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  textInput: {
+    fontFamily: FONT_SANS,
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 14,
+  },
+  sandiWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  sandiEyeBtn: {
+    position: 'absolute',
+    right: 12,
+  },
+  channelHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 2,
+  },
+  refreshText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  channelGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+  channelCard: {
+    width: '48%',
+    flexGrow: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 4,
+  },
+  channelCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  channelName: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  channelStatusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  channelStatusLabel: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  statusWarnText: {
+    fontFamily: FONT_SANS,
+    fontSize: 11,
+    color: '#FCD34D',
+    marginTop: 4,
+  },
+  keyInputBox: {
+    marginTop: 8,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.55)',
+    backgroundColor: 'rgba(127, 29, 29, 0.25)',
+    gap: 6,
+  },
+  keyInputTitle: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FCA5A5',
+  },
+  keyInputDesc: {
+    fontFamily: FONT_SANS,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  keyTextInput: {
+    fontFamily: FONT_MONO,
+    minHeight: 46,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: 4,
+    textAlign: 'center',
+  },
+  roomPreviewText: {
+    fontFamily: FONT_SANS,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(153, 27, 27, 0.45)',
+    borderColor: 'rgba(248, 113, 113, 0.55)',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+  },
+  errorBoxText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    flex: 1,
+    color: '#FECACA',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  joinBtn: {
+    minHeight: 50,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  joinBtnText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  lobbyShareBtn: {
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  lobbyShareBtnText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+
+  /* Active Call Header */
+  callHeader: {
+    borderBottomWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  callHeaderRow1: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  callHeaderBrand: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minWidth: 0,
+  },
+  headerLogo: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+  },
+  headerTitle: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  headerSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 1,
+  },
+  headerSubText: {
+    fontFamily: FONT_SANS,
+    fontSize: 11,
+  },
+  statusDotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  headerSettingsBtn: {
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  headerSettingsText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  callHeaderRow2: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  headerBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  headerBadgeText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  headerKeyCode: {
+    fontFamily: FONT_MONO,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  hostBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(245, 158, 11, 0.2)',
+    borderColor: 'rgba(245, 158, 11, 0.5)',
+  },
+  hostBadgeText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#FBBF24',
+  },
+  shareActiveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(14, 165, 233, 0.2)',
+    borderColor: 'rgba(56, 189, 248, 0.55)',
+  },
+  shareActiveBadgeText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#38BDF8',
+  },
+
+  /* Banner */
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(217, 119, 6, 0.25)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(251, 191, 36, 0.45)',
+  },
+  noticeBannerText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    flex: 1,
+    color: '#FEF3C7',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  /* Stage Video */
+  stageContainer: {
+    flex: 1,
+    padding: 8,
+    paddingBottom: 88,
+  },
+  ribbonScroll: {
+    flexGrow: 0,
+    maxHeight: 112,
+    marginBottom: 8,
+  },
+  ribbonContent: {
+    gap: 8,
+    paddingHorizontal: 2,
+  },
+  ribbonTile: {
+    width: 144,
+    height: 104,
+  },
+  primaryVideoWrap: {
+    flex: 1,
+  },
+  galleryScroll: {
+    paddingBottom: 16,
+  },
+  galleryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    justifyContent: 'center',
+  },
+  galleryTileWrap: {
+    minHeight: 160,
+  },
+  videoCard: {
+    flex: 1,
+    borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  placeholderCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  avatarCircle: {
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarCircleLarge: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+  },
+  avatarCircleSmall: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+  },
+  avatarText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontWeight: '700',
+  },
+  placeholderSubtitle: {
+    fontFamily: FONT_SANS,
+    fontSize: 12,
+  },
+  tileOverlayBar: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    right: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  tileNameWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.62)',
+    maxWidth: '100%',
+  },
+  tileNameText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    flexShrink: 1,
+  },
+
+  /* Bottom Floating Toolbar */
+  bottomBarWrapper: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 10,
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  ctrlBtn: {
+    minWidth: 54,
+    minHeight: 50,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  ctrlBtnDanger: {
+    backgroundColor: '#DC2626',
+  },
+  ctrlBtnLeave: {
+    backgroundColor: '#B91C1C',
+  },
+  ctrlLabel: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  countBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  countBadgeText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 9,
+    fontWeight: '700',
+  },
+});
