@@ -2197,146 +2197,150 @@ function InCallHeaderBar({
 
   return (
     <header
-      className="theme-glass shrink-0 border-b px-3 py-2 sm:px-5 flex flex-wrap items-center justify-between gap-2 z-30 shadow-xs"
+      className="theme-glass shrink-0 border-b px-3 py-2 sm:px-5 flex flex-col gap-1.5 z-30 shadow-xs w-full"
       style={{
         backgroundColor: 'var(--color-bar-bg)',
         borderColor: 'var(--color-bar-border)',
         color: 'var(--color-text)',
       }}
     >
-      {/* Brand & Room Info */}
-      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-        <ZoomAuLightningLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <h1 className="text-xs sm:text-sm font-bold tracking-wide truncate">
+      {/* Baris 1: Brand, Nama Ruang, Status Ringkas & Tombol Pengaturan (tidak terpotong di HP/Tablet) */}
+      <div className="w-full flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+          <ZoomAuLightningLogo className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xs sm:text-sm font-bold tracking-wide truncate leading-tight">
               ZoomAU · {roomName}
             </h1>
-            <span
-              className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-normal shrink-0 border"
-              style={{
-                backgroundColor: 'var(--color-surface-subtle)',
-                borderColor: 'var(--color-accent)',
-                color: 'var(--color-accent)',
-              }}
-              title={`Channel Fonetik Aktif: ${channelLabel}`}
-            >
-              CHANNEL: {channelLabel}
-            </span>
-            {cleanKey && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const ok = await copyTextWithFallback(cleanKey);
-                  if (ok) {
-                    setKeyCopied(true);
-                    setTimeout(() => setKeyCopied(false), 2000);
-                  }
-                }}
-                className="px-2 py-0.5 rounded-md text-[10px] font-key-code font-bold shrink-0 border flex items-center gap-1 cursor-pointer hover:opacity-85 transition"
+            <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] opacity-75 min-w-0 leading-tight mt-0.5">
+              <span className="truncate">{participantName} (Anda)</span>
+              <span className="shrink-0">·</span>
+              <span className="flex items-center gap-1 text-emerald-500 font-semibold shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                {stateLabel}
+              </span>
+              <span className="hidden md:inline shrink-0">·</span>
+              <span className="hidden md:inline text-[10px] opacity-80 shrink-0" title="Enkripsi WebRTC DTLS-SRTP 256-bit">
+                🔒 SRTP 256-BIT
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Controls & Quick Actions — Bersih dengan 1 Tombol Pengaturan */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <TniAuLogo className="w-6 h-6 sm:w-7 sm:h-7 shrink-0 hidden md:flex" />
+
+          {/* Indikator Sinyal */}
+          {localParticipant && (
+            <ParticipantContextIfNeeded participant={localParticipant}>
+              <div
+                className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px]"
                 style={{
-                  backgroundColor: 'var(--color-badge-bg)',
-                  borderColor: 'var(--color-accent)',
-                  color: 'var(--color-badge-text)',
+                  backgroundColor: 'var(--color-surface-subtle)',
+                  borderColor: 'var(--color-border-subtle)',
                 }}
-                title="Klik untuk menyalin Key Channel"
+                title="Kualitas Koneksi Anda"
               >
-                <span>Key: {cleanKey}</span>
-                {keyCopied ? (
-                  <Check className="w-2.5 h-2.5 text-emerald-400" />
-                ) : (
-                  <Copy className="w-2.5 h-2.5 opacity-80" />
-                )}
-              </button>
-            )}
-            {isHost && (
-              <span
-                className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 bg-amber-500/20 text-amber-400 border border-amber-500/40"
-                title="Anda adalah Host pengunci channel ini"
-              >
-                <Crown className="w-2.5 h-2.5" />
-                <span>HOST</span>
-              </span>
-            )}
-            {isPresentationMode && (
-              <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 bg-cyan-500/20 text-cyan-300 border border-cyan-400/50"
-                title="Mode Presentasi Bebas-Echo"
-              >
-                <MonitorUp className="w-2.5 h-2.5" />
-                <span>PRESENTASI</span>
-              </span>
-            )}
-            <TniAuLogo className="w-6 h-6 sm:w-7 sm:h-7 shrink-0 hidden md:flex" />
+                <ConnectionQualityIndicator className="!p-0 !bg-transparent" />
+              </div>
+            </ParticipantContextIfNeeded>
+          )}
 
-            {/* Badge Rekam Audio Rapat */}
-            {recordingState?.isRecording && (
-              <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] sm:text-[10px] font-bold uppercase shrink-0 animate-pulse flex items-center gap-1 shadow">
-                <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                <span>REC {recordingState.durationText}</span>
-              </span>
+          {/* Satu Tombol Pengaturan (Gear Icon) */}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="relative px-2.5 py-1.5 min-h-[36px] rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs shrink-0"
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              borderColor: 'var(--color-border)',
+              color: 'var(--color-text)',
+            }}
+            title="Pengaturan (Tema, Perangkat, Tampilan, Rekam, VTT, Keamanan)"
+          >
+            <Settings className="w-4 h-4 shrink-0" style={{ color: 'var(--color-accent)' }} />
+            <span className="hidden sm:inline whitespace-nowrap">Pengaturan</span>
+            {(recordingState?.isRecording || voiceState?.isListening) && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-black/40 animate-pulse" />
             )}
-
-            {/* Badge Voice to Text id-ID */}
-            {voiceState?.isListening && (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-400 text-[9px] font-bold uppercase shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-                <span>VTT id-ID</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 text-[10px] sm:text-[11px] opacity-75">
-            <span className="truncate">{participantName} (Anda)</span>
-            <span>·</span>
-            <span className="flex items-center gap-1 text-emerald-500 font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              {stateLabel}
-            </span>
-            <span className="hidden md:inline">·</span>
-            <span className="hidden md:inline text-[10px] opacity-80" title="Enkripsi WebRTC DTLS-SRTP 256-bit">
-              🔒 SRTP 256-BIT
-            </span>
-          </div>
+          </button>
         </div>
       </div>
 
-      {/* Controls & Quick Actions — Bersih dengan 1 Tombol Pengaturan */}
-      <div className="flex items-center gap-1.5 sm:gap-2 ml-auto shrink-0">
-        {/* Indikator Sinyal */}
-        {localParticipant && (
-          <ParticipantContextIfNeeded participant={localParticipant}>
-            <div
-              className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px]"
-              style={{
-                backgroundColor: 'var(--color-surface-subtle)',
-                borderColor: 'var(--color-border-subtle)',
-              }}
-              title="Kualitas Koneksi Anda"
-            >
-              <ConnectionQualityIndicator className="!p-0 !bg-transparent" />
-            </div>
-          </ParticipantContextIfNeeded>
+      {/* Baris 2: Badge Channel, Key, Host, Presentasi, REC & VTT (membungkus rapi di layar kecil) */}
+      <div className="w-full flex flex-wrap items-center gap-1.5">
+        <span
+          className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-normal shrink-0 border whitespace-nowrap"
+          style={{
+            backgroundColor: 'var(--color-surface-subtle)',
+            borderColor: 'var(--color-accent)',
+            color: 'var(--color-accent)',
+          }}
+          title={`Channel Fonetik Aktif: ${channelLabel}`}
+        >
+          CHANNEL: {channelLabel}
+        </span>
+        {cleanKey && (
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await copyTextWithFallback(cleanKey);
+              if (ok) {
+                setKeyCopied(true);
+                setTimeout(() => setKeyCopied(false), 2000);
+              }
+            }}
+            className="px-2 py-0.5 rounded-md text-[10px] font-key-code font-bold shrink-0 border flex items-center gap-1 cursor-pointer hover:opacity-85 transition whitespace-nowrap"
+            style={{
+              backgroundColor: 'var(--color-badge-bg)',
+              borderColor: 'var(--color-accent)',
+              color: 'var(--color-badge-text)',
+            }}
+            title="Klik untuk menyalin Key Channel"
+          >
+            <span>Key: {cleanKey}</span>
+            {keyCopied ? (
+              <Check className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+            ) : (
+              <Copy className="w-2.5 h-2.5 opacity-80 shrink-0" />
+            )}
+          </button>
+        )}
+        {isHost && (
+          <span
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 bg-amber-500/20 text-amber-400 border border-amber-500/40 whitespace-nowrap"
+            title="Anda adalah Host pengunci channel ini"
+          >
+            <Crown className="w-2.5 h-2.5 shrink-0" />
+            <span>HOST</span>
+          </span>
+        )}
+        {isPresentationMode && (
+          <span
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase shrink-0 bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 whitespace-nowrap"
+            title="Mode Presentasi Bebas-Echo"
+          >
+            <MonitorUp className="w-2.5 h-2.5 shrink-0" />
+            <span>PRESENTASI</span>
+          </span>
         )}
 
-        {/* Satu Tombol Pengaturan (Gear Icon) */}
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="relative px-2.5 py-1.5 min-h-[36px] rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer hover:opacity-85 shadow-xs"
-          style={{
-            backgroundColor: 'var(--color-surface)',
-            borderColor: 'var(--color-border)',
-            color: 'var(--color-text)',
-          }}
-          title="Pengaturan (Tema, Perangkat, Tampilan, Rekam, VTT, Keamanan)"
-        >
-          <Settings className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
-          <span className="hidden sm:inline">Pengaturan</span>
-          {(recordingState?.isRecording || voiceState?.isListening) && (
-            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-black/40 animate-pulse" />
-          )}
-        </button>
+        {/* Badge Rekam Audio Rapat */}
+        {recordingState?.isRecording && (
+          <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[9px] sm:text-[10px] font-bold uppercase shrink-0 animate-pulse flex items-center gap-1 shadow whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
+            <span>REC {recordingState.durationText}</span>
+          </span>
+        )}
+
+        {/* Badge Voice to Text id-ID */}
+        {voiceState?.isListening && (
+          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-400 text-[9px] font-bold uppercase shrink-0 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping shrink-0" />
+            <span>VTT id-ID</span>
+          </span>
+        )}
       </div>
     </header>
   );
@@ -2435,16 +2439,16 @@ function FloatingZoomControlBar({
       </button>
 
       {/* 4. LAYAR / SHARE SCREEN ATAU PRESENTASI VIA CHROME */}
-      {canShareScreen ? (
+      {isPresentationMode || canShareScreen ? (
         <button
           type="button"
           onClick={onToggleScreenShare}
-          className={`min-w-[44px] min-h-[46px] sm:min-w-[54px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
+          className={`shrink-0 min-h-[46px] sm:min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 ${
             isScreenShareOn
-              ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-400/70 shadow-sm'
+              ? 'min-w-[64px] px-2.5 py-1.5 bg-red-600 hover:bg-red-500 text-white shadow-md'
               : isPresentationMode
-              ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-md animate-pulse'
-              : 'hover:opacity-85'
+              ? 'min-w-[78px] px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white shadow-md'
+              : 'min-w-[44px] sm:min-w-[54px] p-1.5 hover:opacity-85'
           }`}
           style={
             !isScreenShareOn && !isPresentationMode
@@ -2453,12 +2457,24 @@ function FloatingZoomControlBar({
           }
           title={
             isScreenShareOn
-              ? 'Hentikan Berbagi Layar'
+              ? 'Berhenti Share'
+              : isPresentationMode
+              ? 'Mulai Share Screen'
               : 'Bagikan Layar (Share Screen)'
           }
         >
-          <MonitorUp className="w-5 h-5 shrink-0" />
-          <span className="text-[10px] font-bold tracking-tight">Layar</span>
+          {isScreenShareOn ? (
+            <Square className="w-4.5 h-4.5 fill-current shrink-0" />
+          ) : (
+            <MonitorUp className="w-5 h-5 shrink-0" />
+          )}
+          <span className="text-[10px] font-bold tracking-tight whitespace-nowrap">
+            {isScreenShareOn
+              ? 'Berhenti Share'
+              : isPresentationMode
+              ? 'Mulai Share Screen'
+              : 'Layar'}
+          </span>
         </button>
       ) : (
         <a
@@ -2466,11 +2482,11 @@ function FloatingZoomControlBar({
           target="_blank"
           rel="noopener noreferrer"
           onClick={onOpenChromePresentation}
-          className="min-w-[48px] min-h-[46px] sm:min-w-[58px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 bg-blue-600/90 hover:bg-blue-500 text-white shadow-sm"
+          className="shrink-0 min-w-[48px] min-h-[46px] sm:min-w-[58px] sm:min-h-[50px] p-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer active:scale-95 bg-blue-600/90 hover:bg-blue-500 text-white shadow-sm"
           title="Presentasi via Chrome (Bebas-Echo — Mic Chrome dimatikan otomatis)"
         >
           <ExternalLink className="w-5 h-5 shrink-0" />
-          <span className="text-[10px] font-bold tracking-tight">Chrome</span>
+          <span className="text-[10px] font-bold tracking-tight whitespace-nowrap">Chrome</span>
         </a>
       )}
 
@@ -2580,7 +2596,6 @@ function InCallWorkspace({
   const connectionState = useConnectionState();
   const isMobileDevice = useIsMobileDevice();
   const canShareScreen = useMemo(() => isDisplayMediaSupported(), []);
-  const autoShareTriggeredRef = useRef(false);
   const [screenShareNotice, setScreenShareNotice] = useState('');
   const [chromeShareCopied, setChromeShareCopied] = useState(false);
 
@@ -2879,13 +2894,26 @@ function InCallWorkspace({
   const toggleScreenShare = useCallback(async () => {
     if (!localParticipant) return;
     setScreenShareNotice('');
+    if (!isScreenShareEnabled) {
+      const hasDisplayMedia =
+        typeof navigator !== 'undefined' &&
+        Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+      if (!hasDisplayMedia) {
+        setScreenShareNotice(
+          'Browser ini belum mendukung berbagi layar. Buka tautan ini di Google Chrome terbaru.'
+        );
+        return;
+      }
+    }
     try {
       await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
     } catch (err) {
-      console.warn('[ScreenShare]: Gagal mengaktifkan berbagi layar:', err);
-      setScreenShareNotice(
-        'Izin berbagi layar belum diberikan. Ketuk tombol "Mulai Bagikan Layar" untuk mencoba lagi.'
-      );
+      console.warn('[ScreenShare]: Gagal mengatur berbagi layar:', err);
+      if (!isScreenShareEnabled) {
+        setScreenShareNotice(
+          'Izin berbagi layar dibatalkan atau belum diberikan. Ketuk "Mulai Share Screen" untuk mencoba lagi.'
+        );
+      }
     }
   }, [localParticipant, isScreenShareEnabled]);
 
@@ -2902,7 +2930,8 @@ function InCallWorkspace({
     }
   }, [presentationChromeUrl]);
 
-  // Mode Presentasi Bebas-Echo (?mode=share&mic=off): matikan mic otomatis & coba mulai Share Screen
+  // Mode Presentasi Bebas-Echo (?mode=share&mic=off): matikan mic otomatis agar tidak echo.
+  // JANGAN panggil setScreenShareEnabled(true) otomatis karena Chrome memblokir tanpa klik pengguna.
   useEffect(() => {
     if (
       !isPresentationMode ||
@@ -2918,22 +2947,10 @@ function InCallWorkspace({
       } catch (err) {
         console.warn('[Presentation Mode] Gagal mematikan mic otomatis:', err);
       }
-
-      if (!autoShareTriggeredRef.current && canShareScreen) {
-        autoShareTriggeredRef.current = true;
-        try {
-          await localParticipant.setScreenShareEnabled(true);
-        } catch (err) {
-          console.warn('[Presentation Mode] Auto share memerlukan interaksi pengguna:', err);
-          setScreenShareNotice(
-            'Ketuk tombol "Mulai Bagikan Layar" agar browser membuka pilihan layar.'
-          );
-        }
-      }
     };
 
     setupPresentationMode();
-  }, [isPresentationMode, localParticipant, connectionState, canShareScreen]);
+  }, [isPresentationMode, localParticipant, connectionState]);
 
   return (
     <div
@@ -2963,21 +2980,30 @@ function InCallWorkspace({
       {/* BANNER MODE PRESENTASI BEBAS-ECHO */}
       {isPresentationMode && (
         <div className="shrink-0 px-3 py-2 sm:px-5 bg-amber-500/20 border-b border-amber-400/50 text-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs z-20">
-          <div className="flex items-center gap-2 font-semibold">
-            <VolumeX className="w-4 h-4 text-amber-300 shrink-0" />
-            <span>
+          <div className="flex items-start sm:items-center gap-2 font-semibold min-w-0 flex-1">
+            <VolumeX className="w-4 h-4 text-amber-300 shrink-0 mt-0.5 sm:mt-0" />
+            <span className="leading-snug break-words">
               Mode Presentasi: Mic Chrome dimatikan otomatis agar tidak echo
               {screenShareNotice ? ` · ${screenShareNotice}` : ''}
             </span>
           </div>
-          {canShareScreen && !isScreenShareEnabled && (
+          {isScreenShareEnabled ? (
             <button
               type="button"
               onClick={toggleScreenShare}
-              className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer shadow transition"
+              className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer shadow transition shrink-0 whitespace-nowrap"
             >
-              <MonitorUp className="w-3.5 h-3.5" />
-              <span>Mulai Bagikan Layar</span>
+              <Square className="w-3.5 h-3.5 fill-current shrink-0" />
+              <span>Berhenti Share</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={toggleScreenShare}
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer shadow transition shrink-0 whitespace-nowrap"
+            >
+              <MonitorUp className="w-3.5 h-3.5 shrink-0" />
+              <span>Mulai Share Screen</span>
             </button>
           )}
         </div>
