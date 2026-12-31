@@ -245,12 +245,13 @@ function withLiveKitMainApplication(config) {
 
     const marker = '// ZoomAU LiveKit Native Setup';
     if (!contents.includes(marker)) {
-      const superOnCreateRegex = /(super\.onCreate\(\)\s*;?)/;
+      const superOnCreateRegex = /([ \t]*super\.onCreate\(\)[ \t]*;?)(\r?\n?)/;
       if (superOnCreateRegex.test(contents)) {
         const snippet = [
           '$1',
           `    ${marker}`,
           ...initLines,
+          '',
         ].join('\n');
         contents = contents.replace(superOnCreateRegex, snippet);
       } else {
