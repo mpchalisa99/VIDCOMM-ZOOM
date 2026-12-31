@@ -47,7 +47,7 @@ jobs:
       - name: Expo Prebuild Android (Non-Interactive)
         env:
           CI: '1'
-        run: npx expo prebuild --platform android --non-interactive
+        run: npx expo prebuild --platform android --non-interactive --clean
 
       - name: Build Debug APK with Gradle
         working-directory: zoomau-native/android

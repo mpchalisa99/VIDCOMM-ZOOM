@@ -65,15 +65,7 @@
       }
     },
     "plugins": [
-      [
-        "@livekit/react-native-expo-plugin",
-        {
-          "android": {
-            "audioType": "communication",
-            "enableScreenShareService": true
-          }
-        }
-      ],
+      "./plugins/withLiveKitAndroid",
       "@config-plugins/react-native-webrtc"
     ]
   }
