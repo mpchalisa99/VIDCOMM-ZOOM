@@ -49,6 +49,15 @@ jobs:
           CI: '1'
         run: npx expo prebuild --platform android --non-interactive --clean
 
+      - name: Verify generated MainApplication & MainActivity
+        run: |
+          for f in android/app/src/main/java/id/mil/tniau/diskomlekau/zoomau/app/MainApplication.* android/app/src/main/java/id/mil/tniau/diskomlekau/zoomau/app/MainActivity.*; do
+            if [ -f "$f" ]; then
+              echo "===== $f ====="
+              nl -ba "$f"
+            fi
+          done
+
       - name: Build Debug APK with Gradle
         working-directory: zoomau-native/android
         run: |
