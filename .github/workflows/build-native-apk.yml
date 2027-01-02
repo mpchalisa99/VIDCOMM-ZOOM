@@ -49,7 +49,7 @@ jobs:
           CI: '1'
         run: npx expo prebuild --platform android --non-interactive --clean
 
-      - name: Verify generated MainApplication & MainActivity
+      - name: Verify generated MainApplication, MainActivity & Release signing
         run: |
           for f in android/app/src/main/java/id/mil/tniau/diskomlekau/zoomau/app/MainApplication.* android/app/src/main/java/id/mil/tniau/diskomlekau/zoomau/app/MainActivity.*; do
             if [ -f "$f" ]; then
@@ -57,12 +57,15 @@ jobs:
               nl -ba "$f"
             fi
           done
+          echo "===== android/app/build.gradle (buildTypes) ====="
+          grep -n -A 20 "buildTypes {" android/app/build.gradle || true
 
       - name: Build Standalone Release APK with Gradle
         working-directory: zoomau-native/android
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+          ls -lh app/build/outputs/apk/release/app-release.apk
 
       - name: Upload ZoomAU Native Release APK artifact
         uses: actions/upload-artifact@v4
