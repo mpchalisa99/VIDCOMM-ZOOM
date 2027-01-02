@@ -67,6 +67,8 @@ jobs:
             echo "===== $s ====="
             nl -ba "$s"
           done
+          echo "===== Patched createScreenCaptureIntent (Default Display) ====="
+          grep -rnE "createScreenCaptureIntent|createConfigForDefaultDisplay|UPSIDE_DOWN_CAKE" node_modules/@livekit/react-native-webrtc/android/src/main node_modules/@livekit/react-native/android/src/main 2>/dev/null || true
           echo "===== android/gradle.properties (ABI & ProGuard) ====="
           grep -nE "reactNativeArchitectures|Proguard|Shrink|Minify" android/gradle.properties || true
           echo "===== android/app/build.gradle (ABI, minify, shrink, signing) ====="

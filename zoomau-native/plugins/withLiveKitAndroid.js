@@ -792,10 +792,162 @@ function withMediaProjectionMicrophoneFgs(config) {
   ]);
 }
 
+function findAllSourceFiles(rootDir, pattern) {
+  const results = [];
+  if (!fs.existsSync(rootDir)) return results;
+  const stack = [rootDir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    let entries = [];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.name.endsWith('.java') || entry.name.endsWith('.kt')) {
+        try {
+          const content = fs.readFileSync(fullPath, 'utf8');
+          if (pattern.test(content)) {
+            results.push({ filePath: fullPath, content });
+          }
+        } catch {
+          // ignore read error
+        }
+      }
+    }
+  }
+  return results;
+}
+
+/**
+ * Patch createScreenCaptureIntent() agar Android 14+ (API 34 / UPSIDE_DOWN_CAKE)
+ * selalu memaksa mode "Seluruh Layar" (Default Display) tanpa menampilkan
+ * opsi pilihan "Share a single app" vs "Share entire screen".
+ */
+function patchCreateScreenCaptureIntentSource(content, isKotlin) {
+  const marker = '// ZoomAU: Force Default Display Screen Capture';
+  if (content.includes(marker)) {
+    return { content, changed: false, reason: 'already-patched' };
+  }
+  if (content.includes('createConfigForDefaultDisplay')) {
+    return { content, changed: false, reason: 'already-uses-default-display' };
+  }
+
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const lines = content.split(/\r?\n/);
+  const callRegex = /([a-zA-Z_][a-zA-Z0-9_.]*)\.createScreenCaptureIntent\(\s*\)/g;
+  let replaced = 0;
+
+  const updated = lines.map((line) => {
+    const trimmed = line.trim();
+    if (
+      trimmed.startsWith('//') ||
+      trimmed.startsWith('*') ||
+      trimmed.startsWith('/*') ||
+      trimmed.startsWith('import ')
+    ) {
+      return line;
+    }
+
+    const commentIdx = line.indexOf('//');
+    const codePart = commentIdx >= 0 ? line.slice(0, commentIdx) : line;
+    const commentPart = commentIdx >= 0 ? line.slice(commentIdx) : '';
+
+    if (!codePart.includes('.createScreenCaptureIntent(')) return line;
+
+    let inDoubleQuote = false;
+    let out = '';
+    let cursor = 0;
+    while (cursor < codePart.length) {
+      const ch = codePart[cursor];
+      if (ch === '"' && codePart[cursor - 1] !== '\\') {
+        inDoubleQuote = !inDoubleQuote;
+        out += ch;
+        cursor += 1;
+        continue;
+      }
+      if (!inDoubleQuote) {
+        callRegex.lastIndex = cursor;
+        const m = callRegex.exec(codePart);
+        if (m && m.index === cursor) {
+          const prevChar = cursor > 0 ? codePart[cursor - 1] : '';
+          // Hindari match di tengah identifier/deklarasi atau setelah ')'
+          if (/[a-zA-Z0-9_.)]/.test(prevChar)) {
+            out += ch;
+            cursor += 1;
+            continue;
+          }
+          const receiver = m[1];
+          const expr = isKotlin
+            ? `(if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ${receiver}.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) else ${receiver}.createScreenCaptureIntent())`
+            : `(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE ? ${receiver}.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) : ${receiver}.createScreenCaptureIntent())`;
+          out += expr;
+          replaced += 1;
+          cursor += m[0].length;
+          continue;
+        }
+      }
+      out += ch;
+      cursor += 1;
+    }
+    return out + commentPart;
+  });
+
+  if (replaced > 0) {
+    updated.unshift(marker);
+    return { content: updated.join(eol), changed: true, reason: `forced-default-display(${replaced})` };
+  }
+
+  return { content, changed: false, reason: 'no-empty-createScreenCaptureIntent-call' };
+}
+
+function withForceFullScreenCapture(config) {
+  return withDangerousMod(config, [
+    'android',
+    async (mod) => {
+      const projectRoot = mod.modRequest.projectRoot;
+      const roots = [getWebRTCSrcRoot(projectRoot), getLiveKitSrcRoot(projectRoot)];
+      let totalPatched = 0;
+
+      for (const root of roots) {
+        const files = findAllSourceFiles(root, /\.createScreenCaptureIntent\s*\(/);
+        for (const fileInfo of files) {
+          const isKotlin = fileInfo.filePath.endsWith('.kt');
+          const result = patchCreateScreenCaptureIntentSource(fileInfo.content, isKotlin);
+          if (result.changed) {
+            fs.writeFileSync(fileInfo.filePath, result.content, 'utf8');
+            totalPatched += 1;
+            console.log(
+              `[withLiveKitAndroid] Default Display dipaksa (${result.reason}): ${fileInfo.filePath}`
+            );
+          } else {
+            console.log(
+              `[withLiveKitAndroid] Lewati createScreenCaptureIntent (${result.reason}): ${fileInfo.filePath}`
+            );
+          }
+        }
+      }
+
+      if (totalPatched === 0) {
+        console.log(
+          '[withLiveKitAndroid] Tidak ada pemanggilan baru createScreenCaptureIntent() untuk di-patch.'
+        );
+      }
+
+      return mod;
+    },
+  ]);
+}
+
 module.exports = function withLiveKitAndroid(config) {
   config = withLiveKitManifest(config);
   config = withLiveKitMainApplication(config);
   config = withMediaProjectionMicrophoneFgs(config);
+  config = withForceFullScreenCapture(config);
   config = withArm64AndNoProguardGradleProps(config);
   config = withReleaseDebugSigning(config);
   config = withWebRTCProguardRules(config);
