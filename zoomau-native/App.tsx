@@ -32,9 +32,60 @@ import {
   useConnectionState,
   useLocalParticipant,
   useParticipants,
+  useRoomContext,
   useTracks,
 } from '@livekit/react-native';
-import { ConnectionState, LocalVideoTrack, Track } from 'livekit-client';
+import { ConnectionState, LocalVideoTrack, RoomEvent, Track } from 'livekit-client';
+
+function encodeUtf8(str: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < str.length; i++) {
+    let code = str.charCodeAt(i);
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      const next = str.charCodeAt(++i);
+      code = 0x10000 + (((code & 0x3ff) << 10) | (next & 0x3ff));
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f)
+      );
+    } else {
+      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+function decodeUtf8(bytes: Uint8Array): string {
+  let out = '';
+  let i = 0;
+  while (i < bytes.length) {
+    const c = bytes[i++];
+    if (c < 0x80) {
+      out += String.fromCharCode(c);
+    } else if (c >= 0xc0 && c < 0xe0 && i < bytes.length) {
+      out += String.fromCharCode(((c & 0x1f) << 6) | (bytes[i++] & 0x3f));
+    } else if (c >= 0xe0 && c < 0xf0 && i + 1 < bytes.length) {
+      const c2 = bytes[i++];
+      const c3 = bytes[i++];
+      out += String.fromCharCode(((c & 0x0f) << 12) | ((c2 & 0x3f) << 6) | (c3 & 0x3f));
+    } else if (c >= 0xf0 && i + 2 < bytes.length) {
+      const c2 = bytes[i++];
+      const c3 = bytes[i++];
+      const c4 = bytes[i++];
+      const cp =
+        (((c & 0x07) << 18) | ((c2 & 0x3f) << 12) | ((c3 & 0x3f) << 6) | (c4 & 0x3f)) -
+        0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return out;
+}
 
 import {
   DEFAULT_ROOM_NAME,
@@ -247,6 +298,7 @@ function ActiveCallRoom({
   const isTablet = width >= 720;
   const isLandscape = width > height;
 
+  const room = useRoomContext();
   const connectionState = useConnectionState();
   const participants = useParticipants();
   const {
@@ -263,6 +315,16 @@ function ActiveCallRoom({
 
   const [viewMode, setViewMode] = useState<'speaker' | 'gallery'>('speaker');
   const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  const [activePresenter, setActivePresenter] = useState<{
+    identity: string;
+    name: string;
+    startedAt: number;
+  } | null>(null);
+  const localScreenShareStartedAtRef = useRef(0);
+  const seenScreenShareKeysRef = useRef<Set<string>>(new Set());
+  const screenShareOrderRef = useRef<Map<string, number>>(new Map());
+  const screenShareSeqRef = useRef(0);
+
   const [isSwitchingCam, setIsSwitchingCam] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [statusBanner, setStatusBanner] = useState<string>('');
@@ -274,18 +336,41 @@ function ActiveCallRoom({
   const getTrackKey = (t: TrackReferenceOrPlaceholder) =>
     `${t.participant.identity}-${t.source}`;
 
-  // Prioritaskan ScreenShare agar presentasi di Samsung Galaxy Tab S8 / HP tampil penuh otomatis
-  const activeScreenShareTrack = useMemo(
-    () => tracks.find((t) => t.source === Track.Source.ScreenShare && isTrackReference(t)),
-    [tracks]
-  );
+  // Prioritaskan ScreenShare presenter terbaru agar tampil penuh otomatis bagi semua peserta
+  const activeScreenShareTrack = useMemo(() => {
+    const shareTracks = tracks.filter(
+      (t) => t.source === Track.Source.ScreenShare && isTrackReference(t)
+    );
+    if (shareTracks.length === 0) return undefined;
+
+    if (activePresenter?.identity) {
+      const matched = shareTracks.find(
+        (t) => t.participant.identity === activePresenter.identity
+      );
+      if (matched) return matched;
+    }
+
+    return [...shareTracks].sort((a, b) => {
+      const keyA =
+        (isTrackReference(a) ? a.publication?.trackSid : undefined) ||
+        a.participant.identity;
+      const keyB =
+        (isTrackReference(b) ? b.publication?.trackSid : undefined) ||
+        b.participant.identity;
+      return (
+        (screenShareOrderRef.current.get(keyB) || 0) -
+        (screenShareOrderRef.current.get(keyA) || 0)
+      );
+    })[0];
+  }, [tracks, activePresenter]);
 
   const primaryTrack = useMemo(() => {
+    // Jika ada ScreenShare aktif, selalu utamakan tampil full screen untuk semua peserta
+    if (activeScreenShareTrack) return activeScreenShareTrack;
     if (pinnedKey) {
       const found = tracks.find((t) => getTrackKey(t) === pinnedKey);
       if (found) return found;
     }
-    if (activeScreenShareTrack) return activeScreenShareTrack;
     const remoteSpeaking = tracks.find(
       (t) => !t.participant.isLocal && t.participant.isSpeaking
     );
@@ -368,12 +453,150 @@ function ActiveCallRoom({
     }
   }, [isSwitchingCam, localParticipant, facingMode, showTempBanner]);
 
+  // Dengarkan sinyal ambil alih Share Screen dari peserta mana pun (DataMessage reliable)
+  useEffect(() => {
+    if (!room || !localParticipant) return;
+
+    const handleDataReceived = (
+      payload: Uint8Array,
+      participant?: { name?: string; identity?: string },
+      _kind?: unknown,
+      topic?: string
+    ) => {
+      if (topic && topic !== 'zoomau-screenshare') return;
+      try {
+        const text = decodeUtf8(payload);
+        const msg = JSON.parse(text);
+        if (msg?.type !== 'ZOOMAU_SCREEN_SHARE_TAKEOVER' || !msg.presenterIdentity) return;
+
+        const nextIdentity = String(msg.presenterIdentity);
+        const nextName = String(msg.presenterName || participant?.name || nextIdentity);
+        const nextStartedAt = Number(msg.startedAt) || Date.now();
+        const myIdentity = String(localParticipant.identity || '');
+
+        setActivePresenter((prev) => {
+          if (prev && prev.startedAt > nextStartedAt) return prev;
+          if (prev && prev.startedAt === nextStartedAt && prev.identity > nextIdentity) return prev;
+          return { identity: nextIdentity, name: nextName, startedAt: nextStartedAt };
+        });
+
+        // Otomatis tampilkan layar presenter baru full screen untuk semua orang
+        setPinnedKey(null);
+        setViewMode('speaker');
+
+        // Jika peserta lain mulai share saat kita sedang berbagi, hentikan share kita otomatis
+        if (nextIdentity !== myIdentity && localParticipant.isScreenShareEnabled) {
+          const myStartedAt = localScreenShareStartedAtRef.current || 0;
+          const shouldYield =
+            nextStartedAt > myStartedAt ||
+            (nextStartedAt === myStartedAt && nextIdentity.localeCompare(myIdentity) > 0);
+          if (shouldYield) {
+            localScreenShareStartedAtRef.current = 0;
+            localParticipant.setScreenShareEnabled(false).catch(() => {});
+            showTempBanner(
+              `Berbagi layar Anda dihentikan otomatis karena ${nextName} mulai berbagi layar.`
+            );
+          }
+        }
+      } catch {
+        // Abaikan payload data non-JSON
+      }
+    };
+
+    room.on(RoomEvent.DataReceived, handleDataReceived);
+    return () => {
+      room.off(RoomEvent.DataReceived, handleDataReceived);
+    };
+  }, [room, localParticipant, showTempBanner]);
+
+  // Fallback otomatis bila track ScreenShare baru muncul dari peserta lain
+  useEffect(() => {
+    if (!localParticipant) return;
+    const shareTracks = tracks.filter(
+      (t) => t.source === Track.Source.ScreenShare && isTrackReference(t)
+    );
+    const activeKeys = new Set<string>();
+    const myIdentity = String(localParticipant.identity || '');
+
+    for (const t of shareTracks) {
+      const trackKey =
+        (isTrackReference(t) ? t.publication?.trackSid : undefined) ||
+        `${t.participant.identity}-screenshare`;
+      activeKeys.add(trackKey);
+
+      if (!seenScreenShareKeysRef.current.has(trackKey)) {
+        seenScreenShareKeysRef.current.add(trackKey);
+        screenShareSeqRef.current += 1;
+        screenShareOrderRef.current.set(trackKey, screenShareSeqRef.current);
+
+        const presenterId = String(t.participant.identity || '');
+        const presenterName = t.participant.name || presenterId || 'Peserta';
+        if (presenterId) {
+          setActivePresenter({ identity: presenterId, name: presenterName, startedAt: Date.now() });
+          setPinnedKey(null);
+          setViewMode('speaker');
+
+          if (presenterId !== myIdentity && localParticipant.isScreenShareEnabled) {
+            localScreenShareStartedAtRef.current = 0;
+            localParticipant.setScreenShareEnabled(false).catch(() => {});
+            showTempBanner(
+              `Berbagi layar Anda dihentikan otomatis karena ${presenterName} mulai berbagi layar.`
+            );
+          }
+        }
+      }
+    }
+
+    for (const oldKey of Array.from(seenScreenShareKeysRef.current)) {
+      if (!activeKeys.has(oldKey)) {
+        seenScreenShareKeysRef.current.delete(oldKey);
+        screenShareOrderRef.current.delete(oldKey);
+      }
+    }
+
+    if (shareTracks.length === 0) {
+      setActivePresenter((prev) => (prev ? null : prev));
+    }
+  }, [tracks, localParticipant, showTempBanner]);
+
   const handleToggleScreenShare = useCallback(async () => {
     try {
       const nextState = !isScreenShareEnabled;
       await localParticipant.setScreenShareEnabled(nextState);
       if (nextState) {
+        const startedAt = Date.now();
+        localScreenShareStartedAtRef.current = startedAt;
+        const myName =
+          localParticipant.name || session.participantName || localParticipant.identity;
+        setActivePresenter({
+          identity: localParticipant.identity,
+          name: myName,
+          startedAt,
+        });
+        setPinnedKey(null);
+        setViewMode('speaker');
+
+        try {
+          const payload = JSON.stringify({
+            type: 'ZOOMAU_SCREEN_SHARE_TAKEOVER',
+            presenterIdentity: localParticipant.identity,
+            presenterName: myName,
+            startedAt,
+          });
+          await localParticipant.publishData(encodeUtf8(payload), {
+            reliable: true,
+            topic: 'zoomau-screenshare',
+          });
+        } catch (pubErr) {
+          console.warn('[ScreenShare Native] Gagal kirim sinyal takeover:', pubErr);
+        }
+
         showTempBanner('Berbagi layar aktif (Android MediaProjection).');
+      } else {
+        localScreenShareStartedAtRef.current = 0;
+        setActivePresenter((prev) =>
+          prev?.identity === localParticipant.identity ? null : prev
+        );
       }
     } catch (err) {
       console.warn('[ScreenShare Native] Error:', err);
@@ -381,7 +604,7 @@ function ActiveCallRoom({
         'Izin berbagi layar dibatalkan atau ditolak oleh sistem Android.'
       );
     }
-  }, [localParticipant, isScreenShareEnabled, showTempBanner]);
+  }, [localParticipant, isScreenShareEnabled, session.participantName, showTempBanner]);
 
   const handleCopyKey = useCallback(async () => {
     if (!session.sessionKey) return;

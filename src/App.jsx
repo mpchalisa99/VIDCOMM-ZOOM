@@ -46,7 +46,7 @@ import {
   useChat,
   ParticipantContextIfNeeded,
 } from '@livekit/components-react';
-import { ConnectionState, ConnectionQuality, DisconnectReason, Track } from 'livekit-client';
+import { ConnectionState, ConnectionQuality, DisconnectReason, RoomEvent, Track } from 'livekit-client';
 import '@livekit/components-styles';
 import {
   Shield,
@@ -2598,10 +2598,32 @@ function InCallWorkspace({
   const canShareScreen = useMemo(() => isDisplayMediaSupported(), []);
   const [screenShareNotice, setScreenShareNotice] = useState('');
   const [chromeShareCopied, setChromeShareCopied] = useState(false);
+  const [activePresenter, setActivePresenter] = useState(null); // { identity, name, startedAt }
+  const localScreenShareStartedAtRef = useRef(0);
+  const seenScreenShareSidsRef = useRef(new Set());
+  const screenShareOrderRef = useRef(new Map());
+  const screenShareSeqRef = useRef(0);
+  const noticeTimerRef = useRef(null);
 
   // Mode Tampilan: 'speaker' (Default Zoom: 1 Besar di Tengah + Ribbon Thumbnail) atau 'gallery' (Grid Multi-Tile)
   const [viewMode, setViewMode] = useState(defaultViewMode || 'speaker');
   const [pinnedParticipantId, setPinnedParticipantId] = useState(null);
+
+  const showScreenShareNotice = useCallback((msg, durationMs = 5000) => {
+    setScreenShareNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    if (msg) {
+      noticeTimerRef.current = setTimeout(() => {
+        setScreenShareNotice('');
+      }, durationMs);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
 
   // Pagination Gallery View
   const [galleryPage, setGalleryPage] = useState(0);
@@ -2722,12 +2744,26 @@ function InCallWorkspace({
 
   // Menentukan Peserta Utama di Main Stage (Speaker View)
   const mainStageItem = useMemo(() => {
-    // 1. Cek apakah ada track screen share aktif
-    const screenTrack = allTracks.find((t) => t.source === Track.Source.ScreenShare);
-    if (screenTrack) {
+    // 1. Prioritaskan track screen share dari presenter terbaru (siapa pun, tidak hanya Host)
+    const screenTracks = allTracks.filter((t) => t.source === Track.Source.ScreenShare);
+    if (screenTracks.length > 0) {
+      let chosenTrack = null;
+      if (activePresenter?.identity) {
+        chosenTrack = screenTracks.find(
+          (t) => t.participant?.identity === activePresenter.identity
+        );
+      }
+      if (!chosenTrack) {
+        // Fallback: pilih track screen share yang paling terakhir mulai tayang
+        chosenTrack = [...screenTracks].sort((a, b) => {
+          const orderA = screenShareOrderRef.current.get(a.publication?.trackSid || a.participant?.identity) || 0;
+          const orderB = screenShareOrderRef.current.get(b.publication?.trackSid || b.participant?.identity) || 0;
+          return orderB - orderA;
+        })[0];
+      }
       return {
-        trackRef: screenTrack,
-        participant: screenTrack.participant,
+        trackRef: chosenTrack,
+        participant: chosenTrack.participant,
         isScreenShare: true,
       };
     }
@@ -2761,7 +2797,7 @@ function InCallWorkspace({
     }
 
     return null;
-  }, [allTracks, pinnedParticipantId, sortedParticipants, localParticipant]);
+  }, [allTracks, activePresenter, pinnedParticipantId, sortedParticipants, localParticipant]);
 
   // List Item untuk Gallery Grid
   const galleryItems = useMemo(() => {
@@ -2891,6 +2927,107 @@ function InCallWorkspace({
     }
   }, [localParticipant, isCameraEnabled]);
 
+  // Dengarkan sinyal ambil alih Share Screen dari peserta lain (DataMessage + reliable topic)
+  useEffect(() => {
+    if (!room || !localParticipant) return;
+    const decoder = new TextDecoder();
+
+    const handleDataReceived = (payload, participant, _kind, topic) => {
+      if (topic && topic !== 'zoomau-screenshare') return;
+      try {
+        const text = decoder.decode(payload);
+        const msg = JSON.parse(text);
+        if (msg?.type !== 'ZOOMAU_SCREEN_SHARE_TAKEOVER' || !msg.presenterIdentity) return;
+
+        const nextIdentity = String(msg.presenterIdentity);
+        const nextName = String(msg.presenterName || participant?.name || nextIdentity);
+        const nextStartedAt = Number(msg.startedAt) || Date.now();
+        const myIdentity = String(localParticipant.identity || '');
+
+        setActivePresenter((prev) => {
+          if (prev && prev.startedAt > nextStartedAt) return prev;
+          if (prev && prev.startedAt === nextStartedAt && prev.identity > nextIdentity) return prev;
+          return { identity: nextIdentity, name: nextName, startedAt: nextStartedAt };
+        });
+
+        // Otomatis tampilkan layar presenter baru secara penuh (full screen) untuk semua peserta
+        setPinnedParticipantId(null);
+        setViewMode('speaker');
+
+        // Jika peserta lain mengambil alih saat kita sedang berbagi layar, hentikan share kita otomatis
+        if (nextIdentity !== myIdentity && localParticipant.isScreenShareEnabled) {
+          const myStartedAt = localScreenShareStartedAtRef.current || 0;
+          const shouldYield =
+            nextStartedAt > myStartedAt ||
+            (nextStartedAt === myStartedAt && nextIdentity.localeCompare(myIdentity) > 0);
+          if (shouldYield) {
+            localScreenShareStartedAtRef.current = 0;
+            localParticipant.setScreenShareEnabled(false).catch(() => {});
+            showScreenShareNotice(
+              `Berbagi layar Anda dihentikan otomatis karena ${nextName} mulai berbagi layar.`
+            );
+          }
+        }
+      } catch {
+        // Abaikan payload non-JSON (misal pesan chat lain)
+      }
+    };
+
+    room.on(RoomEvent.DataReceived, handleDataReceived);
+    return () => {
+      room.off(RoomEvent.DataReceived, handleDataReceived);
+    };
+  }, [room, localParticipant, showScreenShareNotice]);
+
+  // Fallback otomatis: bila track ScreenShare baru muncul dari peserta lain (misal Web/Android lama)
+  useEffect(() => {
+    if (!localParticipant) return;
+    const screenTracks = allTracks.filter((t) => t.source === Track.Source.ScreenShare);
+    const activeKeys = new Set();
+    const myIdentity = String(localParticipant.identity || '');
+
+    for (const t of screenTracks) {
+      const trackKey = t.publication?.trackSid || `${t.participant?.identity}-screenshare`;
+      activeKeys.add(trackKey);
+
+      if (!seenScreenShareSidsRef.current.has(trackKey)) {
+        seenScreenShareSidsRef.current.add(trackKey);
+        screenShareSeqRef.current += 1;
+        screenShareOrderRef.current.set(trackKey, screenShareSeqRef.current);
+
+        const presenterId = String(t.participant?.identity || '');
+        const presenterName = t.participant?.name || presenterId || 'Peserta';
+        const now = Date.now();
+
+        if (presenterId) {
+          setActivePresenter({ identity: presenterId, name: presenterName, startedAt: now });
+          setPinnedParticipantId(null);
+          setViewMode('speaker');
+
+          if (presenterId !== myIdentity && localParticipant.isScreenShareEnabled) {
+            localScreenShareStartedAtRef.current = 0;
+            localParticipant.setScreenShareEnabled(false).catch(() => {});
+            showScreenShareNotice(
+              `Berbagi layar Anda dihentikan otomatis karena ${presenterName} mulai berbagi layar.`
+            );
+          }
+        }
+      }
+    }
+
+    // Bersihkan track yang sudah berhenti tayang
+    for (const oldKey of Array.from(seenScreenShareSidsRef.current)) {
+      if (!activeKeys.has(oldKey)) {
+        seenScreenShareSidsRef.current.delete(oldKey);
+        screenShareOrderRef.current.delete(oldKey);
+      }
+    }
+
+    if (screenTracks.length === 0) {
+      setActivePresenter((prev) => (prev ? null : prev));
+    }
+  }, [allTracks, localParticipant, showScreenShareNotice]);
+
   const toggleScreenShare = useCallback(async () => {
     if (!localParticipant) return;
     setScreenShareNotice('');
@@ -2899,23 +3036,59 @@ function InCallWorkspace({
         typeof navigator !== 'undefined' &&
         Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
       if (!hasDisplayMedia) {
-        setScreenShareNotice(
+        showScreenShareNotice(
           'Browser ini belum mendukung berbagi layar. Buka tautan ini di Google Chrome terbaru.'
         );
         return;
       }
     }
     try {
-      await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+      const nextEnabled = !isScreenShareEnabled;
+      // Panggil langsung di dalam event klik pengguna agar izin Chrome/Android muncul
+      await localParticipant.setScreenShareEnabled(nextEnabled);
+
+      if (nextEnabled) {
+        const startedAt = Date.now();
+        localScreenShareStartedAtRef.current = startedAt;
+        const myName = localParticipant.name || participantName || localParticipant.identity;
+        setActivePresenter({
+          identity: localParticipant.identity,
+          name: myName,
+          startedAt,
+        });
+        setPinnedParticipantId(null);
+        setViewMode('speaker');
+
+        // Beritahu semua peserta untuk menghentikan share sebelumnya & memfokuskan layar ini
+        try {
+          const payload = JSON.stringify({
+            type: 'ZOOMAU_SCREEN_SHARE_TAKEOVER',
+            presenterIdentity: localParticipant.identity,
+            presenterName: myName,
+            startedAt,
+          });
+          await localParticipant.publishData(new TextEncoder().encode(payload), {
+            reliable: true,
+            topic: 'zoomau-screenshare',
+          });
+        } catch (pubErr) {
+          console.warn('[ScreenShare] Gagal mengirim sinyal ambil alih layar:', pubErr);
+        }
+      } else {
+        localScreenShareStartedAtRef.current = 0;
+        setActivePresenter((prev) =>
+          prev?.identity === localParticipant.identity ? null : prev
+        );
+      }
     } catch (err) {
       console.warn('[ScreenShare]: Gagal mengatur berbagi layar:', err);
       if (!isScreenShareEnabled) {
-        setScreenShareNotice(
+        showScreenShareNotice(
           'Izin berbagi layar dibatalkan atau belum diberikan. Ketuk "Mulai Share Screen" untuk mencoba lagi.'
         );
       }
     }
-  }, [localParticipant, isScreenShareEnabled]);
+  }, [localParticipant, isScreenShareEnabled, participantName, showScreenShareNotice]);
 
   const handleOpenChromePresentation = useCallback(() => {
     if (!presentationChromeUrl) return;
@@ -3014,6 +3187,14 @@ function InCallWorkspace({
         <div className="shrink-0 px-3 py-1.5 bg-blue-600/20 border-b border-blue-400/40 text-blue-200 text-[11px] font-semibold flex items-center justify-center gap-2 z-20">
           <Check className="w-3.5 h-3.5 text-emerald-400" />
           <span>Link Presentasi Chrome tersalin! Buka di Chrome jika tidak berpindah otomatis.</span>
+        </div>
+      )}
+
+      {/* NOTIFIKASI AMBIL ALIH / STATUS SHARE SCREEN (SEMUA PESERTA) */}
+      {!isPresentationMode && screenShareNotice && (
+        <div className="shrink-0 px-3 py-1.5 bg-amber-500/20 border-b border-amber-400/40 text-amber-200 text-[11px] font-semibold flex items-center justify-center gap-2 z-20 text-center">
+          <MonitorUp className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span>{screenShareNotice}</span>
         </div>
       )}
 
