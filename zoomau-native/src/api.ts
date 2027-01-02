@@ -78,8 +78,10 @@ export async function requestLiveKitToken(params: {
   sandi: string;
   channel: PhoneticChannel;
   sessionKey?: string;
+  joinCode?: string;
 }): Promise<LiveKitTokenResponse> {
   const cleanKey = normalizeSessionKey(params.sessionKey);
+  const cleanJoinCode = normalizeSessionKey(params.joinCode);
   const payload = {
     roomName: params.roomName.trim(),
     participantName: params.participantName.trim(),
@@ -88,6 +90,7 @@ export async function requestLiveKitToken(params: {
     channel: params.channel,
     sessionKey: cleanKey || undefined,
     key: cleanKey || undefined,
+    joinCode: cleanJoinCode || undefined,
   };
 
   const res = await fetchWithTimeout(
@@ -106,7 +109,7 @@ export async function requestLiveKitToken(params: {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 403 || data?.invalidKey) {
-      throw new Error(data?.error || 'Key salah atau belum diisi.');
+      throw new Error(data?.error || 'Kode rapat salah atau belum sesuai.');
     }
     if (res.status === 401) {
       throw new Error(data?.error || 'Sandi Gabung tidak valid.');
@@ -124,7 +127,7 @@ export async function requestLiveKitToken(params: {
     roomName: String(data.roomName || params.roomName),
     participantName: String(data.participantName || params.participantName),
     channel: (data.channel as PhoneticChannel) || params.channel,
-    sessionKey: normalizeSessionKey(data.sessionKey || cleanKey),
+    sessionKey: normalizeSessionKey(data.sessionKey || cleanJoinCode || cleanKey),
     isHost: Boolean(data.isHost),
     locked: Boolean(data.locked),
   };

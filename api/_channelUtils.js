@@ -91,7 +91,23 @@ export function isRoomEffectivelyLocked(room, now = Date.now()) {
 
 const SESSION_KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-export function generateSessionKey() {
+export const CHANNEL_TO_LETTER = {
+  alpha: 'A',
+  bravo: 'B',
+  charlie: 'C',
+  delta: 'D',
+  echo: 'E',
+  foxtrot: 'F',
+  golf: 'G',
+  hotel: 'H',
+};
+
+export function generateSessionKey(channel) {
+  const cleanChannel = normalizeChannel(channel);
+  if (cleanChannel && CHANNEL_TO_LETTER[cleanChannel]) {
+    const num = crypto.randomInt(100, 1000);
+    return `${CHANNEL_TO_LETTER[cleanChannel]}${num}`;
+  }
   let key = '';
   for (let i = 0; i < 6; i++) {
     key += SESSION_KEY_ALPHABET[crypto.randomInt(0, SESSION_KEY_ALPHABET.length)];
@@ -102,17 +118,34 @@ export function generateSessionKey() {
 export function normalizeSessionKey(raw) {
   return String(raw || '')
     .trim()
-    .toUpperCase();
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function timingSafeStringEq(strA, strB) {
+  if (!strA || !strB) return false;
+  const bufA = Buffer.from(strA, 'utf8');
+  const bufB = Buffer.from(strB, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export function safeCompareKeys(a, b) {
   const strA = normalizeSessionKey(a);
   const strB = normalizeSessionKey(b);
   if (!strA || !strB) return false;
-  const bufA = Buffer.from(strA, 'utf8');
-  const bufB = Buffer.from(strB, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  if (timingSafeStringEq(strA, strB)) return true;
+
+  // Kompatibilitas 4 karakter ([A-H]482) dengan 3 angka validasi (482)
+  const shortA = strA.match(/^([A-H])(\d{3})$/);
+  const shortB = strB.match(/^([A-H])(\d{3})$/);
+  if (shortA && /^\d{3}$/.test(strB)) {
+    return timingSafeStringEq(shortA[2], strB);
+  }
+  if (shortB && /^\d{3}$/.test(strA)) {
+    return timingSafeStringEq(strA, shortB[2]);
+  }
+  return false;
 }
 
 export function setPublicCorsHeaders(res) {

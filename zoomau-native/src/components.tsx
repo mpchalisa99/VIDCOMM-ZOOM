@@ -15,7 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   type PhoneticChannel,
   buildFullShareMessage,
-  normalizeSessionKey,
+  formatDisplayJoinCode,
 } from './constants';
 import {
   FONT_MONO,
@@ -62,7 +62,7 @@ export function SettingsModal({
   onOpenShare,
 }: SettingsModalProps) {
   const [keyCopied, setKeyCopied] = useState(false);
-  const cleanKey = normalizeSessionKey(sessionKey);
+  const cleanKey = formatDisplayJoinCode(activeChannel, sessionKey);
 
   const handleCopyKey = async () => {
     if (!cleanKey) return;
@@ -256,7 +256,7 @@ export function SettingsModal({
               </View>
               {cleanKey ? (
                 <View style={styles.infoRow}>
-                  <Text style={[styles.infoKey, { color: theme.textMuted }]}>Key Channel</Text>
+                  <Text style={[styles.infoKey, { color: theme.textMuted }]}>Kode Rapat</Text>
                   <TouchableOpacity
                     onPress={handleCopyKey}
                     style={[
@@ -301,7 +301,7 @@ export function SettingsModal({
               >
                 <Ionicons name="share-social-outline" size={18} color={theme.accentText} />
                 <Text style={[styles.primaryShareBtnText, { color: theme.accentText }]}>
-                  Bagikan Link & Key Rapat
+                  Bagikan Kode & Link Rapat
                 </Text>
               </TouchableOpacity>
             )}
@@ -336,13 +336,13 @@ export function ShareModal({
   sandi = '',
 }: ShareModalProps) {
   const [copied, setCopied] = useState(false);
-  const { url, text, fullMessage } = buildFullShareMessage({
+  const { url, text, fullMessage, displayCode } = buildFullShareMessage({
     room,
     channel,
     sessionKey,
     sandi,
   });
-  const cleanKey = normalizeSessionKey(sessionKey);
+  const cleanKey = displayCode;
 
   const openWhatsApp = () => {
     const waUrl = `https://wa.me/?text=${encodeURIComponent(fullMessage)}`;
@@ -400,11 +400,14 @@ export function ShareModal({
               ]}
             >
               <Text style={[styles.previewLabel, { color: theme.textMuted }]}>
-                CHANNEL: {channel.toUpperCase()}
-                {cleanKey ? `  ·  KEY: ` : ''}
                 {cleanKey ? (
-                  <Text style={[styles.keyCodeText, { color: theme.accent }]}>{cleanKey}</Text>
+                  <>
+                    KODE:{' '}
+                    <Text style={[styles.keyCodeText, { color: theme.accent }]}>{cleanKey}</Text>
+                    {'  ·  '}
+                  </>
                 ) : null}
+                CHANNEL {channel.toUpperCase()}
               </Text>
               <Text style={[styles.previewMessage, { color: theme.text }]} selectable>
                 {fullMessage}

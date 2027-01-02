@@ -96,9 +96,12 @@ import {
   STORAGE_KEYS,
   type PhoneticChannel,
   formatChannelRoomName,
+  formatDisplayJoinCode,
+  generateShortJoinCode,
   getSessionKeyStorageKey,
   normalizeChannel,
   normalizeSessionKey,
+  parseJoinCode,
 } from './src/constants';
 import {
   type ChannelStatusMap,
@@ -684,12 +687,17 @@ function ActiveCallRoom({
     }
   }, [localParticipant, isScreenShareEnabled, session.participantName, showTempBanner]);
 
+  const displayJoinCode = useMemo(
+    () => formatDisplayJoinCode(session.channel, session.sessionKey),
+    [session.channel, session.sessionKey]
+  );
+
   const handleCopyKey = useCallback(async () => {
-    if (!session.sessionKey) return;
-    await Clipboard.setStringAsync(session.sessionKey);
+    if (!displayJoinCode) return;
+    await Clipboard.setStringAsync(displayJoinCode);
     setKeyCopied(true);
     setTimeout(() => setKeyCopied(false), 2000);
-  }, [session.sessionKey]);
+  }, [displayJoinCode]);
 
   const stateLabel =
     connectionState === ConnectionState.Connected
@@ -705,13 +713,14 @@ function ActiveCallRoom({
 
   return (
     <View style={styles.flex1}>
-      {/* 1. HEADER ATAS (2 BARIS RAPI, TIDAK TERPOTONG DI HP MAUPUN GALAXY TAB S8) */}
+      {/* 1. HEADER ATAS (DISKOMLEKAU + 2 BARIS RAPI, TIDAK TERPOTONG DI HP MAUPUN GALAXY TAB S8) */}
       <View
         style={[
           styles.callHeader,
           { backgroundColor: theme.barBg, borderBottomColor: theme.barBorder },
         ]}
       >
+        <Text style={styles.orgHeaderText}>DISKOMLEKAU</Text>
         <View style={styles.callHeaderRow1}>
           <View style={styles.callHeaderBrand}>
             <Image source={APP_ICON} style={styles.headerLogo} />
@@ -720,7 +729,7 @@ function ActiveCallRoom({
                 style={[styles.headerTitle, { color: theme.text }]}
                 numberOfLines={1}
               >
-                ZoomAU · {session.roomName}
+                ZoomAU · {session.channel.toUpperCase()}
               </Text>
               <View style={styles.headerSubRow}>
                 <Text
@@ -780,18 +789,7 @@ function ActiveCallRoom({
         </View>
 
         <View style={styles.callHeaderRow2}>
-          <View
-            style={[
-              styles.headerBadge,
-              { backgroundColor: theme.surfaceSubtle, borderColor: theme.accent },
-            ]}
-          >
-            <Text style={[styles.headerBadgeText, { color: theme.accent }]}>
-              CHANNEL: {session.channel.toUpperCase()}
-            </Text>
-          </View>
-
-          {session.sessionKey ? (
+          {displayJoinCode ? (
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={handleCopyKey}
@@ -801,16 +799,27 @@ function ActiveCallRoom({
                 { backgroundColor: theme.badgeBg, borderColor: theme.accent },
               ]}
             >
-              <Text style={[styles.headerKeyCode, { color: theme.badgeText }]}>
-                Key: {session.sessionKey}
+              <Text style={[styles.headerKeyCode, { color: '#FFFFFF' }]}>
+                KODE: {displayJoinCode}
               </Text>
               <Ionicons
                 name={keyCopied ? 'checkmark' : 'copy-outline'}
-                size={12}
-                color={keyCopied ? '#22C55E' : theme.badgeText}
+                size={13}
+                color={keyCopied ? '#22C55E' : '#FFFFFF'}
               />
             </TouchableOpacity>
-          ) : null}
+          ) : (
+            <View
+              style={[
+                styles.headerBadge,
+                { backgroundColor: theme.surfaceSubtle, borderColor: theme.accent },
+              ]}
+            >
+              <Text style={[styles.headerBadgeText, { color: theme.accent }]}>
+                CHANNEL: {session.channel.toUpperCase()}
+              </Text>
+            </View>
+          )}
 
           {session.isHost && (
             <View style={[styles.headerBadge, styles.hostBadge]}>
@@ -1086,7 +1095,6 @@ export default function App() {
   const [callsign, setCallsign] = useState('');
   const [roomName, setRoomName] = useState(DEFAULT_ROOM_NAME);
   const [sandi, setSandi] = useState(DEFAULT_SANDI);
-  const [showSandi, setShowSandi] = useState(false);
 
   const [selectedChannel, setSelectedChannel] = useState<PhoneticChannel>('alpha');
   const [channelKeyInput, setChannelKeyInput] = useState('');
@@ -1186,21 +1194,15 @@ export default function App() {
     loadSaved();
   }, []);
 
-  // Isi otomatis Key tersimpan ketika channel berubah
+  // Isi otomatis Kode Rapat dari URL undangan (tidak menimpa input manual dengan key lama)
   useEffect(() => {
     if (pendingUrlKeyRef.current) {
       setChannelKeyInput(pendingUrlKeyRef.current);
       pendingUrlKeyRef.current = '';
-      return;
     }
-    AsyncStorage.getItem(getSessionKeyStorageKey(selectedChannel))
-      .then((savedKey) => {
-        setChannelKeyInput(normalizeSessionKey(savedKey));
-      })
-      .catch(() => setChannelKeyInput(''));
   }, [selectedChannel]);
 
-  // Tangani deep link undangan (zoomau:// atau https://vidcomm-zoom.vercel.app/?channel=...&key=...)
+  // Tangani deep link undangan (zoomau:// atau https://vidcomm-zoom.vercel.app/?code=A482&...)
   useEffect(() => {
     const applyIncomingUrl = (rawUrl: string | null) => {
       if (!rawUrl) return;
@@ -1215,15 +1217,23 @@ export default function App() {
             : typeof q.pwd === 'string'
             ? q.pwd.trim()
             : '';
-        const urlKey = normalizeSessionKey(q.key || q.sessionKey);
+        const rawIncomingCode = q.code || q.joinCode || q.key || q.sessionKey;
+        const normalizedIncoming = normalizeSessionKey(rawIncomingCode);
+        const incomingParsed = parseJoinCode(normalizedIncoming);
 
         if (urlRoom) setRoomName(urlRoom);
         if (urlSandi) setSandi(urlSandi);
-        if (urlKey) {
-          pendingUrlKeyRef.current = urlKey;
-          setChannelKeyInput(urlKey);
+
+        const resolvedCh = incomingParsed.channel || urlChannel;
+        if (resolvedCh) setSelectedChannel(resolvedCh);
+
+        if (normalizedIncoming) {
+          const displayCode = resolvedCh
+            ? formatDisplayJoinCode(resolvedCh, normalizedIncoming)
+            : normalizedIncoming;
+          pendingUrlKeyRef.current = displayCode;
+          setChannelKeyInput(displayCode);
         }
-        if (urlChannel) setSelectedChannel(urlChannel);
       } catch (err) {
         console.warn('[DeepLink] Gagal parsing URL:', err);
       }
@@ -1262,93 +1272,160 @@ export default function App() {
     AsyncStorage.setItem(STORAGE_KEYS.theme, nextTheme).catch(() => {});
   }, []);
 
-  const selectedStatus = channelStatuses[selectedChannel];
-  const isSelectedLocked = Boolean(selectedStatus?.locked);
+  const parsedCode = useMemo(() => parseJoinCode(channelKeyInput), [channelKeyInput]);
+  const effectiveChannel: PhoneticChannel = parsedCode.channel || selectedChannel;
+  const effectiveChannelStatus = channelStatuses[effectiveChannel];
+  const availableChannelsCount = useMemo(
+    () => PHONETIC_CHANNELS.filter((ch) => !channelStatuses[ch]?.locked).length,
+    [channelStatuses]
+  );
+
   const previewFullRoomName = useMemo(
-    () => formatChannelRoomName(selectedChannel, roomName),
-    [selectedChannel, roomName]
+    () => formatChannelRoomName(effectiveChannel, roomName),
+    [effectiveChannel, roomName]
+  );
+
+  const connectWithParams = useCallback(
+    async (opts: {
+      channel: PhoneticChannel;
+      joinCode: string;
+      keyToSend: string;
+    }) => {
+      const cleanCallsign = callsign.trim();
+      const cleanRoom = roomName.trim() || DEFAULT_ROOM_NAME;
+      const cleanSandi = sandi.trim() || DEFAULT_SANDI;
+
+      setJoinError('');
+      setIsJoining(true);
+
+      try {
+        const permsOk = await requestAndroidPermissions();
+        if (!permsOk && Platform.OS === 'android') {
+          Alert.alert(
+            'Izin Diperlukan',
+            'Aktifkan izin Kamera dan Mikrofon di pengaturan Android agar panggilan berjalan normal.'
+          );
+        }
+
+        const tokenData = await requestLiveKitToken({
+          roomName: cleanRoom,
+          participantName: cleanCallsign,
+          sandi: cleanSandi,
+          channel: opts.channel,
+          sessionKey: opts.keyToSend,
+          joinCode: opts.joinCode,
+        });
+
+        const resolvedChannel = normalizeChannel(tokenData.channel) || opts.channel;
+        const resolvedDisplayCode = formatDisplayJoinCode(
+          resolvedChannel,
+          tokenData.sessionKey || opts.joinCode || opts.keyToSend
+        );
+
+        await Promise.all([
+          AsyncStorage.setItem(STORAGE_KEYS.callsign, cleanCallsign),
+          AsyncStorage.setItem(STORAGE_KEYS.roomName, cleanRoom),
+          AsyncStorage.setItem(STORAGE_KEYS.sandi, cleanSandi),
+          AsyncStorage.setItem(STORAGE_KEYS.lastChannel, resolvedChannel),
+          resolvedDisplayCode
+            ? AsyncStorage.setItem(
+                getSessionKeyStorageKey(resolvedChannel),
+                resolvedDisplayCode
+              )
+            : Promise.resolve(),
+        ]);
+
+        setSelectedChannel(resolvedChannel);
+        if (resolvedDisplayCode) {
+          setChannelKeyInput(resolvedDisplayCode);
+        }
+
+        await configureVoipAudioSession().catch(() => {});
+        await AudioSession.startAudioSession().catch(() => {});
+
+        setActiveSession({
+          token: tokenData.token,
+          serverUrl: tokenData.serverUrl || LIVEKIT_SERVER_URL,
+          roomName: tokenData.roomName,
+          rawRoomInput: cleanRoom,
+          participantName: tokenData.participantName || cleanCallsign,
+          sandi: cleanSandi,
+          channel: resolvedChannel,
+          sessionKey: resolvedDisplayCode,
+          isHost: tokenData.isHost,
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Gagal bergabung ke rapat ZoomAU.';
+        setJoinError(message);
+        refreshChannelStatuses(true);
+      } finally {
+        setIsJoining(false);
+      }
+    },
+    [callsign, roomName, sandi, refreshChannelStatuses]
   );
 
   const handleJoinMeeting = useCallback(async () => {
     const cleanCallsign = callsign.trim();
-    const cleanRoom = roomName.trim() || DEFAULT_ROOM_NAME;
-    const cleanSandi = sandi.trim() || DEFAULT_SANDI;
-    const cleanKey = normalizeSessionKey(channelKeyInput);
-
     if (!cleanCallsign) {
-      setJoinError('Masukkan Callsign / Nama Anda terlebih dahulu.');
+      setJoinError('Masukkan Nama Anda / Callsign terlebih dahulu.');
       return;
     }
 
-    if (isSelectedLocked && cleanKey.length < 6) {
-      setJoinError('Channel sedang aktif. Masukkan Key 6 karakter dari Host.');
+    const parsed = parseJoinCode(channelKeyInput);
+    if (!parsed.code) {
+      setJoinError('Masukkan Kode Rapat 4 karakter (contoh: A482).');
       return;
     }
 
-    setJoinError('');
-    setIsJoining(true);
+    if (!parsed.isComplete) {
+      setJoinError('Format Kode Rapat: 1 huruf channel (A-H) + 3 angka. Contoh: A482.');
+      return;
+    }
 
-    try {
-      const permsOk = await requestAndroidPermissions();
-      if (!permsOk && Platform.OS === 'android') {
-        Alert.alert(
-          'Izin Diperlukan',
-          'Aktifkan izin Kamera dan Mikrofon di pengaturan Android agar panggilan berjalan normal.'
-        );
+    const targetChannel: PhoneticChannel = parsed.channel || selectedChannel;
+    // Huruf pertama menentukan channel, 3 angka belakang dikirim sebagai validasi Key ke Vercel/LiveKit
+    await connectWithParams({
+      channel: targetChannel,
+      joinCode: parsed.code,
+      keyToSend: parsed.isShortCode ? parsed.digits : parsed.code,
+    });
+  }, [callsign, channelKeyInput, selectedChannel, connectWithParams]);
+
+  const handleCreateHostMeeting = useCallback(async () => {
+    const cleanCallsign = callsign.trim();
+    if (!cleanCallsign) {
+      setJoinError('Masukkan Nama Anda / Callsign terlebih dahulu.');
+      return;
+    }
+
+    // Pilih otomatis channel hijau (tersedia) pertama dari status real-time
+    let latestStatuses = channelStatuses;
+    if (Object.keys(latestStatuses).length === 0) {
+      try {
+        const fetched = await fetchChannelStatuses();
+        latestStatuses = fetched.channels;
+        setChannelStatuses(fetched.channels);
+      } catch {
+        // Fallback ke channel alpha bila server status sedang lambat
       }
-
-      const tokenData = await requestLiveKitToken({
-        roomName: cleanRoom,
-        participantName: cleanCallsign,
-        sandi: cleanSandi,
-        channel: selectedChannel,
-        sessionKey: cleanKey,
-      });
-
-      const resolvedChannel = normalizeChannel(tokenData.channel) || selectedChannel;
-      const resolvedKey = normalizeSessionKey(tokenData.sessionKey || cleanKey);
-
-      await Promise.all([
-        AsyncStorage.setItem(STORAGE_KEYS.callsign, cleanCallsign),
-        AsyncStorage.setItem(STORAGE_KEYS.roomName, cleanRoom),
-        AsyncStorage.setItem(STORAGE_KEYS.sandi, cleanSandi),
-        AsyncStorage.setItem(STORAGE_KEYS.lastChannel, resolvedChannel),
-        resolvedKey
-          ? AsyncStorage.setItem(getSessionKeyStorageKey(resolvedChannel), resolvedKey)
-          : Promise.resolve(),
-      ]);
-
-      await configureVoipAudioSession().catch(() => {});
-      await AudioSession.startAudioSession().catch(() => {});
-
-      setActiveSession({
-        token: tokenData.token,
-        serverUrl: tokenData.serverUrl || LIVEKIT_SERVER_URL,
-        roomName: tokenData.roomName,
-        rawRoomInput: cleanRoom,
-        participantName: tokenData.participantName || cleanCallsign,
-        sandi: cleanSandi,
-        channel: resolvedChannel,
-        sessionKey: resolvedKey,
-        isHost: tokenData.isHost,
-      });
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Gagal bergabung ke rapat ZoomAU.';
-      setJoinError(message);
-      refreshChannelStatuses(true);
-    } finally {
-      setIsJoining(false);
     }
-  }, [
-    callsign,
-    roomName,
-    sandi,
-    channelKeyInput,
-    selectedChannel,
-    isSelectedLocked,
-    refreshChannelStatuses,
-  ]);
+
+    const freeChannel: PhoneticChannel =
+      PHONETIC_CHANNELS.find((ch) => !latestStatuses[ch]?.locked) || 'alpha';
+    const newCode = generateShortJoinCode(freeChannel);
+    const parsed = parseJoinCode(newCode);
+
+    setSelectedChannel(freeChannel);
+    setChannelKeyInput(newCode);
+
+    await connectWithParams({
+      channel: freeChannel,
+      joinCode: newCode,
+      keyToSend: parsed.digits,
+    });
+  }, [callsign, channelStatuses, connectWithParams]);
 
   const handleLeaveCall = useCallback(() => {
     setActiveSession(null);
@@ -1398,6 +1475,10 @@ export default function App() {
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
               >
+                <View style={styles.lobbyTopOrgWrap}>
+                  <Text style={styles.orgBannerText}>DISKOMLEKAU</Text>
+                </View>
+
                 <View
                   style={[
                     styles.lobbyCard,
@@ -1413,7 +1494,7 @@ export default function App() {
                           ZoomAU Native
                         </Text>
                         <Text style={[styles.lobbySubtitle, { color: theme.textMuted }]}>
-                          Tactical Vidcomm · Share Screen MediaProjection
+                          Konferensi Video · Share Screen
                         </Text>
                       </View>
                     </View>
@@ -1429,14 +1510,17 @@ export default function App() {
                     </TouchableOpacity>
                   </View>
 
-                  {/* Input Callsign & Nama Ruang */}
+                  {/* Input 1: Nama Anda / Callsign */}
                   <View style={styles.formGroup}>
                     <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
-                      CALLSIGN / NAMA PESERTA
+                      NAMA ANDA / CALLSIGN
                     </Text>
                     <TextInput
                       value={callsign}
-                      onChangeText={setCallsign}
+                      onChangeText={(txt) => {
+                        setCallsign(txt);
+                        if (joinError) setJoinError('');
+                      }}
                       placeholder="Contoh: KAPTEN BUDI / POSKO-1"
                       placeholderTextColor={theme.textMuted}
                       autoCapitalize="characters"
@@ -1451,183 +1535,81 @@ export default function App() {
                     />
                   </View>
 
-                  <View style={styles.lobbyTwoCol}>
-                    <View style={[styles.formGroup, { flex: 1 }]}>
-                      <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
-                        NAMA RUANG
-                      </Text>
-                      <TextInput
-                        value={roomName}
-                        onChangeText={setRoomName}
-                        placeholder="yes"
-                        placeholderTextColor={theme.textMuted}
-                        autoCapitalize="none"
-                        style={[
-                          styles.textInput,
-                          {
-                            backgroundColor: theme.inputBg,
-                            borderColor: theme.inputBorder,
-                            color: theme.text,
-                          },
-                        ]}
-                      />
-                    </View>
-
-                    <View style={[styles.formGroup, { flex: 1 }]}>
-                      <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
-                        SANDI GABUNG
-                      </Text>
-                      <View style={styles.sandiWrap}>
-                        <TextInput
-                          value={sandi}
-                          onChangeText={setSandi}
-                          placeholder="yes"
-                          placeholderTextColor={theme.textMuted}
-                          secureTextEntry={!showSandi}
-                          autoCapitalize="none"
-                          style={[
-                            styles.textInput,
-                            {
-                              backgroundColor: theme.inputBg,
-                              borderColor: theme.inputBorder,
-                              color: theme.text,
-                              paddingRight: 42,
-                            },
-                          ]}
-                        />
-                        <TouchableOpacity
-                          onPress={() => setShowSandi((prev) => !prev)}
-                          style={styles.sandiEyeBtn}
-                          hitSlop={8}
-                        >
-                          <Ionicons
-                            name={showSandi ? 'eye-off-outline' : 'eye-outline'}
-                            size={18}
-                            color={theme.textMuted}
-                          />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* 8 Channel Fonetik Militer + Status Real-Time Auto-Lock */}
+                  {/* Input 2: Kode Rapat 4 Karakter Tanpa Tanda Strip (contoh: A482) */}
                   <View style={styles.formGroup}>
                     <View style={styles.channelHeaderRow}>
-                      <Text style={[styles.inputLabel, { color: theme.textMuted, marginBottom: 0 }]}>
-                        CHANNEL FONETIK MILITER
+                      <Text style={[styles.inputLabel, { color: theme.textMuted }]}>
+                        KODE RAPAT (CONTOH: A482)
                       </Text>
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => refreshChannelStatuses(false)}
-                        style={styles.refreshBtn}
-                      >
-                        {isLoadingChannels ? (
-                          <ActivityIndicator size="small" color={theme.accent} />
-                        ) : (
-                          <Ionicons name="refresh" size={14} color={theme.accent} />
-                        )}
-                        <Text style={[styles.refreshText, { color: theme.accent }]}>
-                          Perbarui
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    <View style={styles.channelGrid}>
-                      {PHONETIC_CHANNELS.map((ch) => {
-                        const info = channelStatuses[ch];
-                        const locked = Boolean(info?.locked);
-                        const selected = selectedChannel === ch;
-                        const count = info?.numParticipants || 0;
-                        return (
-                          <TouchableOpacity
-                            key={ch}
-                            activeOpacity={0.85}
-                            onPress={() => {
-                              setSelectedChannel(ch);
-                              setJoinError('');
-                            }}
+                      {parsedCode.channel ? (
+                        <View
+                          style={[
+                            styles.codeHintBadge,
+                            {
+                              borderColor: effectiveChannelStatus?.locked
+                                ? 'rgba(248, 113, 113, 0.7)'
+                                : 'rgba(74, 222, 128, 0.7)',
+                              backgroundColor: effectiveChannelStatus?.locked
+                                ? 'rgba(127, 29, 29, 0.4)'
+                                : 'rgba(20, 83, 45, 0.4)',
+                            },
+                          ]}
+                        >
+                          <View
                             style={[
-                              styles.channelCard,
+                              styles.channelStatusDot,
                               {
-                                backgroundColor: selected
-                                  ? theme.surfaceElevated
-                                  : theme.surfaceSubtle,
-                                borderColor: selected
-                                  ? theme.accent
-                                  : locked
-                                  ? 'rgba(239, 68, 68, 0.55)'
-                                  : 'rgba(34, 197, 94, 0.40)',
-                                borderWidth: selected ? 2 : 1,
+                                backgroundColor: effectiveChannelStatus?.locked
+                                  ? '#EF4444'
+                                  : '#22C55E',
+                              },
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.codeHintText,
+                              {
+                                color: effectiveChannelStatus?.locked
+                                  ? '#FCA5A5'
+                                  : '#86EFAC',
                               },
                             ]}
                           >
-                            <View style={styles.channelCardTop}>
-                              <Text style={[styles.channelName, { color: theme.text }]}>
-                                {ch.toUpperCase()}
-                              </Text>
-                              <View
-                                style={[
-                                  styles.channelStatusDot,
-                                  { backgroundColor: locked ? '#EF4444' : '#22C55E' },
-                                ]}
-                              />
-                            </View>
-                            <Text
-                              style={[
-                                styles.channelStatusLabel,
-                                { color: locked ? '#F87171' : '#4ADE80' },
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {locked
-                                ? count > 0
-                                  ? `TERKUNCI (${count})`
-                                  : 'TERKUNCI / DIPAKAI'
-                                : 'TERSEDIA'}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                            {parsedCode.channel.toUpperCase()}
+                            {effectiveChannelStatus?.locked ? ' · AKTIF' : ' · TERSEDIA'}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
 
-                    {channelStatusNote ? (
-                      <Text style={styles.statusWarnText}>{channelStatusNote}</Text>
-                    ) : null}
+                    <TextInput
+                      value={channelKeyInput}
+                      onChangeText={(txt) => {
+                        const clean = normalizeSessionKey(txt);
+                        setChannelKeyInput(clean);
+                        const parsed = parseJoinCode(clean);
+                        if (parsed.channel) {
+                          setSelectedChannel(parsed.channel);
+                        }
+                        if (joinError) setJoinError('');
+                      }}
+                      placeholder="A482"
+                      placeholderTextColor={theme.textMuted}
+                      maxLength={6}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      style={[
+                        styles.keyTextInput,
+                        {
+                          backgroundColor: theme.inputBg,
+                          borderColor: parsedCode.channel ? theme.accent : theme.inputBorder,
+                          color: '#FFFFFF',
+                        },
+                      ]}
+                    />
 
-                    {/* Input Key Channel Manual bila Channel Berstatus TERKUNCI */}
-                    {isSelectedLocked && (
-                      <View style={styles.keyInputBox}>
-                        <View style={styles.rowCenterTight}>
-                          <Ionicons name="lock-closed" size={14} color="#F87171" />
-                          <Text style={styles.keyInputTitle}>Masukkan Key Channel</Text>
-                        </View>
-                        <Text style={[styles.keyInputDesc, { color: theme.textMuted }]}>
-                          Channel sedang aktif. Masukkan Key dari Host atau masuk lewat link undangan.
-                        </Text>
-                        <TextInput
-                          value={channelKeyInput}
-                          onChangeText={(txt) => setChannelKeyInput(normalizeSessionKey(txt))}
-                          placeholder="K7M2P9"
-                          placeholderTextColor={theme.textMuted}
-                          maxLength={6}
-                          autoCapitalize="characters"
-                          style={[
-                            styles.keyTextInput,
-                            {
-                              backgroundColor: theme.inputBg,
-                              borderColor: '#F87171',
-                              color: theme.text,
-                            },
-                          ]}
-                        />
-                      </View>
-                    )}
-
-                    <Text style={[styles.roomPreviewText, { color: theme.textMuted }]}>
-                      ID Ruang LiveKit:{' '}
-                      <Text style={{ color: theme.accent, fontWeight: '700' }}>
-                        {previewFullRoomName}
-                      </Text>
+                    <Text style={[styles.codeHelperText, { color: theme.textMuted }]}>
+                      1 huruf channel (A–H) + 3 angka tanpa strip · huruf kecil otomatis kapital
                     </Text>
                   </View>
 
@@ -1638,7 +1620,7 @@ export default function App() {
                     </View>
                   ) : null}
 
-                  {/* Tombol Gabung Rapat & Share Undangan */}
+                  {/* Tombol Utama: GABUNG RAPAT */}
                   <TouchableOpacity
                     activeOpacity={0.88}
                     disabled={isJoining}
@@ -1658,6 +1640,27 @@ export default function App() {
                     </Text>
                   </TouchableOpacity>
 
+                  {/* Tombol Host: Buat Rapat Baru otomatis pilih channel hijau + kode 4 karakter */}
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    disabled={isJoining}
+                    onPress={handleCreateHostMeeting}
+                    style={[
+                      styles.hostCreateBtn,
+                      {
+                        backgroundColor: 'rgba(22, 163, 74, 0.2)',
+                        borderColor: '#22C55E',
+                        opacity: isJoining ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <MaterialCommunityIcons name="crown-outline" size={19} color="#86EFAC" />
+                    <Text style={styles.hostCreateBtnText}>
+                      Buat Rapat Baru (Host)
+                    </Text>
+                  </TouchableOpacity>
+
+                  {/* Tombol Share Kode */}
                   <TouchableOpacity
                     activeOpacity={0.85}
                     onPress={() => setShowLobbyShare(true)}
@@ -1668,9 +1671,44 @@ export default function App() {
                   >
                     <Ionicons name="share-social-outline" size={18} color={theme.accent} />
                     <Text style={[styles.lobbyShareBtnText, { color: theme.text }]}>
-                      Bagikan Link (WhatsApp / Telegram / SMS)
+                      Bagikan Kode (WA / Telegram / SMS)
                     </Text>
                   </TouchableOpacity>
+
+                  {/* Ringkasan ketersediaan channel real-time */}
+                  <View style={styles.channelSummaryRow}>
+                    <View style={styles.rowCenterTight}>
+                      <View
+                        style={[
+                          styles.channelStatusDot,
+                          {
+                            backgroundColor:
+                              availableChannelsCount > 0 ? '#22C55E' : '#EF4444',
+                          },
+                        ]}
+                      />
+                      <Text style={[styles.roomPreviewText, { color: theme.textMuted }]}>
+                        {availableChannelsCount} dari {PHONETIC_CHANNELS.length} channel tersedia
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => refreshChannelStatuses(false)}
+                      style={styles.refreshBtn}
+                    >
+                      {isLoadingChannels ? (
+                        <ActivityIndicator size="small" color={theme.accent} />
+                      ) : (
+                        <Ionicons name="refresh" size={14} color={theme.accent} />
+                      )}
+                      <Text style={[styles.refreshText, { color: theme.accent }]}>
+                        Perbarui
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                  {channelStatusNote ? (
+                    <Text style={styles.statusWarnText}>{channelStatusNote}</Text>
+                  ) : null}
                 </View>
               </ScrollView>
 
@@ -1679,7 +1717,7 @@ export default function App() {
                 onClose={() => setShowLobbySettings(false)}
                 theme={theme}
                 onSelectTheme={handleSelectTheme}
-                activeChannel={selectedChannel}
+                activeChannel={effectiveChannel}
                 roomName={previewFullRoomName}
                 sessionKey={channelKeyInput}
                 onOpenShare={() => setShowLobbyShare(true)}
@@ -1690,7 +1728,7 @@ export default function App() {
                 onClose={() => setShowLobbyShare(false)}
                 theme={theme}
                 room={roomName.trim() || DEFAULT_ROOM_NAME}
-                channel={selectedChannel}
+                channel={effectiveChannel}
                 sessionKey={channelKeyInput}
                 sandi={sandi.trim() || DEFAULT_SANDI}
               />
@@ -1913,6 +1951,71 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     letterSpacing: 0.4,
+  },
+  /* DISKOMLEKAU Top Title */
+  lobbyTopOrgWrap: {
+    width: '100%',
+    maxWidth: 620,
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  orgBannerText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 3,
+    textAlign: 'center',
+  },
+  orgHeaderText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 2.2,
+    textAlign: 'center',
+    marginBottom: 2,
+  },
+  codeHintBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  codeHintText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  codeHelperText: {
+    fontFamily: FONT_SANS,
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  hostCreateBtn: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  hostCreateBtnText: {
+    fontFamily: FONT_SANS_MEDIUM,
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#86EFAC',
+    letterSpacing: 0.3,
+  },
+  channelSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
   },
   lobbyShareBtn: {
     minHeight: 44,

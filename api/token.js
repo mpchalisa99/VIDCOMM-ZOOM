@@ -7,6 +7,7 @@
 
 import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import {
+  CHANNEL_TO_LETTER,
   buildChannelRoomName,
   extractChannelFromRoomName,
   generateSessionKey,
@@ -45,6 +46,7 @@ export default async function handler(req, res) {
       channel: rawChannel,
       sessionKey: rawSessionKey,
       key: rawKey,
+      joinCode: rawJoinCode,
     } = source;
 
     if (!roomName || !participantName) {
@@ -84,7 +86,8 @@ export default async function handler(req, res) {
     const cleanIdentity = String(participantName).trim().slice(0, 80);
     const initialName = displayName ? String(displayName).trim().slice(0, 80) : cleanIdentity;
     const initialMetadata = metadata ? String(metadata) : undefined;
-    const providedSessionKey = normalizeSessionKey(rawSessionKey ?? rawKey);
+    const providedSessionKey = normalizeSessionKey(rawSessionKey ?? rawKey ?? rawJoinCode);
+    const providedJoinCode = normalizeSessionKey(rawJoinCode);
 
     // Normalisasi channel fonetik militer (ALPHA..HOTEL) jika disertakan atau terdeteksi pada nama room
     const explicitChannel = rawChannel !== undefined && rawChannel !== '' ? normalizeChannel(rawChannel) : '';
@@ -141,7 +144,15 @@ export default async function handler(req, res) {
           isLocked = true;
         } else {
           // Channel TERSEDIA -> pengguna pertama menjadi Host & channel otomatis dikunci
-          sessionKeyToReturn = generateSessionKey();
+          const channelLetter = CHANNEL_TO_LETTER[resolvedChannel] || 'A';
+          const candidateKey = providedJoinCode || providedSessionKey;
+          if (/^[A-H]\d{3}$/.test(candidateKey) && candidateKey[0] === channelLetter) {
+            sessionKeyToReturn = candidateKey;
+          } else if (/^\d{3}$/.test(candidateKey)) {
+            sessionKeyToReturn = `${channelLetter}${candidateKey}`;
+          } else {
+            sessionKeyToReturn = generateSessionKey(resolvedChannel);
+          }
           isHost = true;
           isLocked = true;
 
@@ -168,8 +179,9 @@ export default async function handler(req, res) {
         console.warn('[CHANNEL AUTO-LOCK NOTICE]:', lockErr?.message || lockErr);
         // Jika gagal memeriksa metadata karena error transien, hanya lanjut jika tidak ada konflik
         if (!sessionKeyToReturn) {
-          sessionKeyToReturn = providedSessionKey || generateSessionKey();
-          isHost = !providedSessionKey;
+          sessionKeyToReturn =
+            providedJoinCode || providedSessionKey || generateSessionKey(resolvedChannel);
+          isHost = !providedSessionKey && !providedJoinCode;
           isLocked = true;
         }
       }
