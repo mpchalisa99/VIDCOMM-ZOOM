@@ -57,6 +57,10 @@ jobs:
               nl -ba "$f"
             fi
           done
+          echo "===== android/gradle.properties (ABI & ProGuard) ====="
+          grep -nE "reactNativeArchitectures|Proguard|Shrink|Minify" android/gradle.properties || true
+          echo "===== android/app/build.gradle (ABI, minify, shrink, signing) ====="
+          grep -nE "abiFilters|minifyEnabled|shrinkResources|signingConfig" android/app/build.gradle || true
           echo "===== android/app/build.gradle (buildTypes) ====="
           grep -n -A 20 "buildTypes {" android/app/build.gradle || true
 

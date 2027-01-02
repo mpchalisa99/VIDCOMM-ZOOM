@@ -16,6 +16,7 @@ const {
   withAndroidManifest,
   withAppBuildGradle,
   withDangerousMod,
+  withGradleProperties,
   withMainApplication,
 } = require('expo/config-plugins');
 
@@ -111,6 +112,7 @@ function withLiveKitManifest(config) {
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
+      'android.permission.FOREGROUND_SERVICE_MICROPHONE',
       'android.permission.WAKE_LOCK',
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.BLUETOOTH',
@@ -137,7 +139,7 @@ function withLiveKitManifest(config) {
       if (existing) {
         existing.$['android:enabled'] = 'true';
         existing.$['android:exported'] = 'false';
-        existing.$['android:foregroundServiceType'] = 'mediaProjection';
+        existing.$['android:foregroundServiceType'] = 'mediaProjection|microphone';
         existing.$['tools:replace'] = 'android:foregroundServiceType';
       } else {
         app.service.push({
@@ -145,12 +147,14 @@ function withLiveKitManifest(config) {
             'android:name': serviceClass,
             'android:enabled': 'true',
             'android:exported': 'false',
-            'android:foregroundServiceType': 'mediaProjection',
+            'android:foregroundServiceType': 'mediaProjection|microphone',
             'tools:replace': 'android:foregroundServiceType',
           },
         });
       }
-      console.log(`[withLiveKitAndroid] MediaProjectionService terdaftar: ${serviceClass}`);
+      console.log(
+        `[withLiveKitAndroid] MediaProjectionService terdaftar (mediaProjection|microphone): ${serviceClass}`
+      );
     } else {
       console.log('[withLiveKitAndroid] MediaProjectionService tidak ditemukan (dilewati).');
     }
@@ -324,30 +328,134 @@ function withLiveKitMainApplication(config) {
   });
 }
 
+function setGradleProperty(props, key, value) {
+  const existing = props.find((item) => item && item.type === 'property' && item.key === key);
+  if (existing) {
+    existing.value = String(value);
+  } else {
+    props.push({ type: 'property', key, value: String(value) });
+  }
+}
+
 /**
- * Pastikan buildType `release` memakai `signingConfigs.debug` agar APK standalone
- * (`app-release.apk`) langsung bisa dipasang di perangkat Android tanpa keystore kustom
- * dan berjalan mandiri tanpa server Metro (localhost:8081).
+ * Kecilkan ukuran app-release.apk secara aman:
+ * - Hanya sertakan ABI arm64-v8a (buang armeabi-v7a, x86, x86_64)
+ * - JANGAN aktifkan ProGuard/R8 atau shrinkResources agar LiveKit/WebRTC tidak crash
+ */
+function withArm64AndNoProguardGradleProps(config) {
+  return withGradleProperties(config, (mod) => {
+    setGradleProperty(mod.modResults, 'reactNativeArchitectures', 'arm64-v8a');
+    setGradleProperty(mod.modResults, 'enableProguardInReleaseBuilds', 'false');
+    setGradleProperty(mod.modResults, 'enableShrinkResourcesInReleaseBuilds', 'false');
+    setGradleProperty(mod.modResults, 'android.enableMinifyInReleaseBuilds', 'false');
+    console.log(
+      '[withLiveKitAndroid] gradle.properties: reactNativeArchitectures=arm64-v8a, ProGuard/R8/Shrink=false.'
+    );
+    return mod;
+  });
+}
+
+function stripLineComment(line) {
+  const idx = line.indexOf('//');
+  return idx >= 0 ? line.slice(0, idx) : line;
+}
+
+/**
+ * Konfigurasi android/app/build.gradle:
+ * - defaultConfig.ndk.abiFilters "arm64-v8a"
+ * - buildTypes.release: signingConfig signingConfigs.debug, minifyEnabled false, shrinkResources false
  */
 function withReleaseDebugSigning(config) {
   return withAppBuildGradle(config, (mod) => {
     const eol = mod.modResults.contents.includes('\r\n') ? '\r\n' : '\n';
     const lines = mod.modResults.contents.split(/\r?\n/);
 
+    // 1. Update android.defaultConfig -> ndk { abiFilters "arm64-v8a" }
+    let insideDefaultConfig = false;
+    let defaultConfigDepth = 0;
+    let defaultConfigClosingIdx = -1;
+    let insideNdk = false;
+    let ndkDepth = 0;
+    let ndkClosingIdx = -1;
+    let hasAbiFiltersInDefaultConfig = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const code = stripLineComment(lines[i]);
+      const opens = (code.match(/\{/g) || []).length;
+      const closes = (code.match(/\}/g) || []).length;
+
+      if (!insideDefaultConfig) {
+        if (/^\s*defaultConfig\s*\{/.test(code)) {
+          insideDefaultConfig = true;
+          defaultConfigDepth = opens - closes;
+        }
+        continue;
+      }
+
+      if (!insideNdk && /^\s*ndk\s*\{/.test(code)) {
+        insideNdk = true;
+        ndkDepth = opens - closes;
+      } else if (insideNdk) {
+        if (/^\s*abiFilters\b/.test(code)) {
+          hasAbiFiltersInDefaultConfig = true;
+          const indent = (lines[i].match(/^([ \t]*)/) || ['', '            '])[1];
+          lines[i] = `${indent}abiFilters "arm64-v8a"`;
+        }
+        ndkDepth += opens - closes;
+        if (ndkDepth <= 0) {
+          ndkClosingIdx = i;
+          insideNdk = false;
+        }
+      } else if (/^\s*abiFilters\b/.test(code)) {
+        hasAbiFiltersInDefaultConfig = true;
+        const indent = (lines[i].match(/^([ \t]*)/) || ['', '        '])[1];
+        lines[i] = `${indent}abiFilters "arm64-v8a"`;
+      }
+
+      defaultConfigDepth += opens - closes;
+      if (defaultConfigDepth <= 0) {
+        defaultConfigClosingIdx = i;
+        break;
+      }
+    }
+
+    if (!hasAbiFiltersInDefaultConfig) {
+      if (ndkClosingIdx >= 0) {
+        lines.splice(ndkClosingIdx, 0, '            abiFilters "arm64-v8a"');
+      } else if (defaultConfigClosingIdx >= 0) {
+        lines.splice(
+          defaultConfigClosingIdx,
+          0,
+          '        ndk {',
+          '            abiFilters "arm64-v8a"',
+          '        }'
+        );
+      }
+    }
+
+    if (defaultConfigClosingIdx >= 0) {
+      console.log('[withLiveKitAndroid] defaultConfig dikonfigurasi abiFilters "arm64-v8a".');
+    } else {
+      console.warn('[withLiveKitAndroid] Blok defaultConfig tidak ditemukan di app/build.gradle.');
+    }
+
+    // 2. Update buildTypes.release -> signingConfigs.debug + minifyEnabled false + shrinkResources false
     let insideBuildTypes = false;
     let buildTypesDepth = 0;
     let insideRelease = false;
     let releaseDepth = 0;
     let releaseClosingIdx = -1;
     let hasSigningConfigInRelease = false;
+    let hasMinifyEnabledInRelease = false;
+    let hasShrinkResourcesInRelease = false;
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const opens = (line.match(/\{/g) || []).length;
-      const closes = (line.match(/\}/g) || []).length;
+      const code = stripLineComment(lines[i]);
+      const opens = (code.match(/\{/g) || []).length;
+      const closes = (code.match(/\}/g) || []).length;
 
       if (!insideBuildTypes) {
-        if (/^\s*buildTypes\s*\{/.test(line)) {
+        if (/^\s*buildTypes\s*\{/.test(code)) {
           insideBuildTypes = true;
           buildTypesDepth = opens - closes;
         }
@@ -355,7 +463,7 @@ function withReleaseDebugSigning(config) {
       }
 
       if (!insideRelease) {
-        if (/^\s*release\s*\{/.test(line)) {
+        if (/^\s*release\s*\{/.test(code)) {
           insideRelease = true;
           releaseDepth = opens - closes;
         }
@@ -366,10 +474,18 @@ function withReleaseDebugSigning(config) {
         continue;
       }
 
-      if (/^\s*signingConfig\b/.test(line)) {
+      if (/^\s*signingConfig\b/.test(code)) {
         hasSigningConfigInRelease = true;
-        const indent = (line.match(/^([ \t]*)/) || ['', '            '])[1];
+        const indent = (lines[i].match(/^([ \t]*)/) || ['', '            '])[1];
         lines[i] = `${indent}signingConfig signingConfigs.debug`;
+      } else if (/^\s*minifyEnabled\b/.test(code)) {
+        hasMinifyEnabledInRelease = true;
+        const indent = (lines[i].match(/^([ \t]*)/) || ['', '            '])[1];
+        lines[i] = `${indent}minifyEnabled false`;
+      } else if (/^\s*shrinkResources\b/.test(code)) {
+        hasShrinkResourcesInRelease = true;
+        const indent = (lines[i].match(/^([ \t]*)/) || ['', '            '])[1];
+        lines[i] = `${indent}shrinkResources false`;
       }
 
       releaseDepth += opens - closes;
@@ -380,16 +496,23 @@ function withReleaseDebugSigning(config) {
       }
     }
 
-    if (!hasSigningConfigInRelease && releaseClosingIdx >= 0) {
-      lines.splice(
-        releaseClosingIdx,
-        0,
-        '            signingConfig signingConfigs.debug'
-      );
-    }
-
     if (releaseClosingIdx >= 0) {
-      console.log('[withLiveKitAndroid] Release buildType dikonfigurasi memakai signingConfigs.debug.');
+      const toInsert = [];
+      if (!hasSigningConfigInRelease) {
+        toInsert.push('            signingConfig signingConfigs.debug');
+      }
+      if (!hasMinifyEnabledInRelease) {
+        toInsert.push('            minifyEnabled false');
+      }
+      if (!hasShrinkResourcesInRelease) {
+        toInsert.push('            shrinkResources false');
+      }
+      if (toInsert.length > 0) {
+        lines.splice(releaseClosingIdx, 0, ...toInsert);
+      }
+      console.log(
+        '[withLiveKitAndroid] Release buildType: signingConfigs.debug, minifyEnabled false, shrinkResources false.'
+      );
     } else {
       console.warn('[withLiveKitAndroid] Blok buildTypes.release tidak ditemukan di app/build.gradle.');
     }
@@ -435,6 +558,7 @@ function withWebRTCProguardRules(config) {
 module.exports = function withLiveKitAndroid(config) {
   config = withLiveKitManifest(config);
   config = withLiveKitMainApplication(config);
+  config = withArm64AndNoProguardGradleProps(config);
   config = withReleaseDebugSigning(config);
   config = withWebRTCProguardRules(config);
   return config;

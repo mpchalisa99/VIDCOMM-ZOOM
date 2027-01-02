@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
   PermissionsAndroid,
@@ -135,8 +136,11 @@ interface ActiveCallSession {
 }
 
 /**
- * Meminta seluruh izin runtime Android yang diperlukan ZoomAU Native
- * (Kamera, Mikrofon, Lokasi, dan Notifikasi Android 13+ untuk Foreground Service MediaProjection)
+ * Meminta seluruh izin runtime Android secara berurutan:
+ * 1. Kamera (CAMERA)
+ * 2. Mikrofon (RECORD_AUDIO)
+ * 3. Lokasi Presisi & Perkiraan (ACCESS_FINE_LOCATION & ACCESS_COARSE_LOCATION)
+ * 4. Notifikasi Android 13+ (POST_NOTIFICATIONS) untuk Foreground Service MediaProjection + Mikrofon
  */
 async function requestAndroidPermissions(): Promise<boolean> {
   if (Platform.OS !== 'android') return true;
@@ -147,10 +151,24 @@ async function requestAndroidPermissions(): Promise<boolean> {
       PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
       PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
     ];
-    if (Platform.Version >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
+    if (Number(Platform.Version) >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
       perms.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
     }
-    const results = await PermissionsAndroid.requestMultiple(perms);
+
+    const results: Record<string, string> = {};
+    for (const perm of perms) {
+      try {
+        const alreadyGranted = await PermissionsAndroid.check(perm);
+        if (alreadyGranted) {
+          results[perm] = PermissionsAndroid.RESULTS.GRANTED;
+        } else {
+          results[perm] = await PermissionsAndroid.request(perm);
+        }
+      } catch (permErr) {
+        console.warn(`[Permissions] Gagal meminta ${perm}:`, permErr);
+      }
+    }
+
     const camOk =
       results[PermissionsAndroid.PERMISSIONS.CAMERA] === PermissionsAndroid.RESULTS.GRANTED;
     const micOk =
@@ -562,8 +580,24 @@ function ActiveCallRoom({
   const handleToggleScreenShare = useCallback(async () => {
     try {
       const nextState = !isScreenShareEnabled;
+      if (nextState) {
+        // Pastikan izin mikrofon aktif sebelum memulai Foreground Service mediaProjection|microphone
+        // (wajib di Android 14+ agar tidak memicu SecurityException dan suara tetap hidup saat pindah ke PPT)
+        if (Platform.OS === 'android') {
+          const micGranted = await PermissionsAndroid.check(
+            PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
+          );
+          if (!micGranted) {
+            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+          }
+        }
+        await AudioSession.startAudioSession().catch(() => {});
+      }
+
       await localParticipant.setScreenShareEnabled(nextState);
       if (nextState) {
+        // Pastikan audio session tetap aktif saat presenter menekan Home untuk membuka PPT
+        AudioSession.startAudioSession().catch(() => {});
         const startedAt = Date.now();
         localScreenShareStartedAtRef.current = startedAt;
         const myName =
@@ -1024,8 +1058,27 @@ export default function App() {
   const [showLobbyShare, setShowLobbyShare] = useState(false);
 
   const pendingUrlKeyRef = useRef('');
+  const startupPermissionsRequestedRef = useRef(false);
+  const activeSessionRef = useRef<ActiveCallSession | null>(null);
+
+  useEffect(() => {
+    activeSessionRef.current = activeSession;
+  }, [activeSession]);
+
+  // Minta semua izin Android secara berurutan segera saat aplikasi pertama kali dibuka
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (startupPermissionsRequestedRef.current) return;
+    startupPermissionsRequestedRef.current = true;
+    const timer = setTimeout(() => {
+      requestAndroidPermissions().catch(() => {});
+    }, 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Konfigurasi AudioSession Android (mode komunikasi + speaker aktif)
+  // JANGAN hentikan AudioSession saat app state berubah ke background/inactive
+  // agar mikrofon presenter tetap hidup saat pindah ke PPT / aplikasi lain.
   useEffect(() => {
     let active = true;
     const initAudio = async () => {
@@ -1047,8 +1100,17 @@ export default function App() {
       }
     };
     initAudio();
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && activeSessionRef.current) {
+        AudioSession.startAudioSession().catch(() => {});
+      }
+      // Sengaja tidak memanggil stopAudioSession() saat background / inactive
+    });
+
     return () => {
       active = false;
+      appStateSub.remove();
       AudioSession.stopAudioSession().catch(() => {});
     };
   }, []);
