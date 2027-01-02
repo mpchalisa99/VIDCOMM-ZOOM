@@ -181,6 +181,22 @@ async function requestAndroidPermissions(): Promise<boolean> {
 }
 
 /**
+ * Konfigurasi AudioSession Android dalam mode komunikasi / VOIP (MODE_IN_COMMUNICATION)
+ * agar mikrofon tidak di-mute oleh sistem saat ZoomAU berada di background (buka PPT).
+ */
+async function configureVoipAudioSession(): Promise<void> {
+  await AudioSession.configureAudio({
+    android: {
+      preferredOutputList: ['bluetooth', 'headset', 'speaker', 'earpiece'],
+      audioTypeOptions: AndroidAudioTypePresets.communication,
+    },
+    ios: {
+      defaultOutput: 'speaker',
+    },
+  });
+}
+
+/**
  * Kartu Video / Placeholder Peserta (mendukung Kamera & ScreenShare Native)
  */
 function ParticipantVideoCard({
@@ -577,18 +593,34 @@ function ActiveCallRoom({
     }
   }, [tracks, localParticipant, showTempBanner]);
 
+  // Jaga AudioSession tetap aktif saat presenter pindah ke aplikasi lain (PPT) selama Share Screen
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && isScreenShareEnabled) {
+        AudioSession.startAudioSession().catch(() => {});
+      }
+      // Jangan pernah memanggil setMicrophoneEnabled(false) atau stopAudioSession()
+      // saat AppState menjadi "background" atau "inactive".
+    });
+    return () => sub.remove();
+  }, [isScreenShareEnabled]);
+
   const handleToggleScreenShare = useCallback(async () => {
     try {
       const nextState = !isScreenShareEnabled;
+      let micPermissionOk = true;
       if (nextState) {
         // Pastikan izin mikrofon aktif sebelum memulai Foreground Service mediaProjection|microphone
-        // (wajib di Android 14+ agar tidak memicu SecurityException dan suara tetap hidup saat pindah ke PPT)
+        // (wajib di Android 14+ agar suara presenter tetap hidup saat pindah ke PPT)
         if (Platform.OS === 'android') {
           const micGranted = await PermissionsAndroid.check(
             PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
           );
           if (!micGranted) {
-            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+            const req = await PermissionsAndroid.request(
+              PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
+            );
+            micPermissionOk = req === PermissionsAndroid.RESULTS.GRANTED;
           }
         }
         await AudioSession.startAudioSession().catch(() => {});
@@ -596,7 +628,19 @@ function ActiveCallRoom({
 
       await localParticipant.setScreenShareEnabled(nextState);
       if (nextState) {
-        // Pastikan audio session tetap aktif saat presenter menekan Home untuk membuka PPT
+        // JANGAN matikan atau pause track mikrofon lokal; pertahankan mic tetap aktif
+        if (micPermissionOk) {
+          try {
+            await localParticipant.setMicrophoneEnabled(true);
+            const micPub = localParticipant.getTrackPublication(Track.Source.Microphone);
+            if (micPub?.track && micPub.isMuted) {
+              await micPub.track.unmute().catch(() => {});
+            }
+          } catch (micErr) {
+            console.warn('[ScreenShare Native] Gagal mempertahankan mikrofon:', micErr);
+          }
+        }
+        // Pastikan audio session komunikasi/VOIP tetap berjalan di background saat buka PPT
         AudioSession.startAudioSession().catch(() => {});
         const startedAt = Date.now();
         localScreenShareStartedAtRef.current = startedAt;
@@ -1076,22 +1120,14 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Konfigurasi AudioSession Android (mode komunikasi + speaker aktif)
+  // Konfigurasi AudioSession Android dalam mode komunikasi / VOIP (bukan hanya media)
   // JANGAN hentikan AudioSession saat app state berubah ke background/inactive
   // agar mikrofon presenter tetap hidup saat pindah ke PPT / aplikasi lain.
   useEffect(() => {
     let active = true;
     const initAudio = async () => {
       try {
-        await AudioSession.configureAudio({
-          android: {
-            preferredOutputList: ['speaker'],
-            audioTypeOptions: AndroidAudioTypePresets.communication,
-          },
-          ios: {
-            defaultOutput: 'speaker',
-          },
-        });
+        await configureVoipAudioSession();
         if (active) {
           await AudioSession.startAudioSession();
         }
@@ -1105,7 +1141,8 @@ export default function App() {
       if (nextState === 'active' && activeSessionRef.current) {
         AudioSession.startAudioSession().catch(() => {});
       }
-      // Sengaja tidak memanggil stopAudioSession() saat background / inactive
+      // Sengaja tidak memanggil stopAudioSession() atau menghentikan track audio
+      // saat AppState berubah ke "background" atau "inactive".
     });
 
     return () => {
@@ -1280,6 +1317,9 @@ export default function App() {
           ? AsyncStorage.setItem(getSessionKeyStorageKey(resolvedChannel), resolvedKey)
           : Promise.resolve(),
       ]);
+
+      await configureVoipAudioSession().catch(() => {});
+      await AudioSession.startAudioSession().catch(() => {});
 
       setActiveSession({
         token: tokenData.token,

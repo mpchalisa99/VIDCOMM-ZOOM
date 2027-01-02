@@ -57,6 +57,12 @@ jobs:
               nl -ba "$f"
             fi
           done
+          echo "===== android/app/src/main/AndroidManifest.xml (MediaProjection & permissions) ====="
+          grep -nE "FOREGROUND_SERVICE|RECORD_AUDIO|WAKE_LOCK|MediaProjectionService|foregroundServiceType" android/app/src/main/AndroidManifest.xml || true
+          for s in $(find node_modules/@livekit/react-native-webrtc/android/src/main -name "MediaProjectionService.*" 2>/dev/null); do
+            echo "===== $s ====="
+            nl -ba "$s"
+          done
           echo "===== android/gradle.properties (ABI & ProGuard) ====="
           grep -nE "reactNativeArchitectures|Proguard|Shrink|Minify" android/gradle.properties || true
           echo "===== android/app/build.gradle (ABI, minify, shrink, signing) ====="

@@ -128,35 +128,49 @@ function withLiveKitManifest(config) {
       findSourceFile(webrtcSrc, 'MediaProjectionService.java') ||
       findSourceFile(webrtcSrc, 'MediaProjectionService.kt');
 
-    if (app && serviceInfo) {
-      const serviceClass = `${serviceInfo.packageName}.MediaProjectionService`;
+    if (app) {
       if (!Array.isArray(app.service)) {
         app.service = [];
       }
-      const existing = app.service.find(
-        (s) => s?.$?.['android:name'] === serviceClass
-      );
-      if (existing) {
-        existing.$['android:enabled'] = 'true';
-        existing.$['android:exported'] = 'false';
-        existing.$['android:foregroundServiceType'] = 'mediaProjection|microphone';
-        existing.$['tools:replace'] = 'android:foregroundServiceType';
+
+      if (serviceInfo) {
+        const serviceClass = `${serviceInfo.packageName}.MediaProjectionService`;
+        const existing = app.service.find(
+          (s) => s?.$?.['android:name'] === serviceClass
+        );
+        if (existing) {
+          existing.$['android:enabled'] = 'true';
+          existing.$['android:exported'] = 'false';
+          existing.$['android:foregroundServiceType'] = 'mediaProjection|microphone';
+          existing.$['tools:replace'] = 'android:foregroundServiceType';
+        } else {
+          app.service.push({
+            $: {
+              'android:name': serviceClass,
+              'android:enabled': 'true',
+              'android:exported': 'false',
+              'android:foregroundServiceType': 'mediaProjection|microphone',
+              'tools:replace': 'android:foregroundServiceType',
+            },
+          });
+        }
+        console.log(
+          `[withLiveKitAndroid] MediaProjectionService terdaftar (mediaProjection|microphone): ${serviceClass}`
+        );
       } else {
-        app.service.push({
-          $: {
-            'android:name': serviceClass,
-            'android:enabled': 'true',
-            'android:exported': 'false',
-            'android:foregroundServiceType': 'mediaProjection|microphone',
-            'tools:replace': 'android:foregroundServiceType',
-          },
-        });
+        console.log('[withLiveKitAndroid] MediaProjectionService tidak ditemukan (dilewati).');
       }
-      console.log(
-        `[withLiveKitAndroid] MediaProjectionService terdaftar (mediaProjection|microphone): ${serviceClass}`
-      );
-    } else {
-      console.log('[withLiveKitAndroid] MediaProjectionService tidak ditemukan (dilewati).');
+
+      // Pastikan semua deklarasi <service> MediaProjection / ScreenCapture lain ikut mendukung mediaProjection|microphone
+      for (const svc of app.service) {
+        const name = svc?.$?.['android:name'] || '';
+        if (/MediaProjectionService|ScreenCaptureService/i.test(name)) {
+          svc.$['android:enabled'] = 'true';
+          svc.$['android:exported'] = 'false';
+          svc.$['android:foregroundServiceType'] = 'mediaProjection|microphone';
+          svc.$['tools:replace'] = 'android:foregroundServiceType';
+        }
+      }
     }
 
     return mod;
@@ -555,9 +569,233 @@ function withWebRTCProguardRules(config) {
   ]);
 }
 
+/**
+ * Patch runtime MediaProjectionService milik @livekit/react-native-webrtc:
+ * Di Android 14+ (dan Samsung One UI), mendeklarasikan `mediaProjection|microphone`
+ * di AndroidManifest.xml saja TIDAK cukup jika kode Java/Kotlin memanggil
+ * `startForeground(id, notification, FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)`
+ * tanpa menggabungkan `FOREGROUND_SERVICE_TYPE_MICROPHONE`.
+ *
+ * Plugin ini meng-upgrade flag runtime `startForeground(...)` agar menggabungkan
+ * KEDUA tipe (mediaProjection | microphone) secara aman dengan pengecekan
+ * izin RECORD_AUDIO dan SDK_INT >= R (API 30) sehingga tidak pernah crash
+ * SecurityException dan mikrofon tetap hidup saat presenter membuka PPT di background.
+ */
+function patchMediaProjectionServiceSource(content, isKotlin) {
+  const marker = '// ZoomAU: MediaProjection + Microphone FGS';
+  if (content.includes(marker)) {
+    return { content, changed: false, reason: 'already-patched' };
+  }
+
+  const combinedExpr = isKotlin
+    ? '(if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) (android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)'
+    : '(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED ? (android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION | android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) : android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)';
+
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  const lines = content.split(/\r?\n/);
+
+  // Case A: File sudah menyebut FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+  const hasMediaProjFlag = lines.some((line) => {
+    const trimmed = line.trim();
+    if (
+      trimmed.startsWith('//') ||
+      trimmed.startsWith('*') ||
+      trimmed.startsWith('/*') ||
+      trimmed.startsWith('import ')
+    ) {
+      return false;
+    }
+    return /\bFOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION\b/.test(line);
+  });
+
+  if (hasMediaProjFlag) {
+    let replaced = 0;
+    const flagRegex =
+      /(?:\bandroid\.content\.pm\.)?(?:\bServiceInfo\.)?\bFOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION\b/g;
+
+    const updated = lines.map((line) => {
+      const trimmed = line.trim();
+      if (
+        trimmed.startsWith('//') ||
+        trimmed.startsWith('*') ||
+        trimmed.startsWith('/*') ||
+        trimmed.startsWith('import ') ||
+        line.includes('FOREGROUND_SERVICE_TYPE_MICROPHONE')
+      ) {
+        return line;
+      }
+
+      const commentIdx = line.indexOf('//');
+      const codePart = commentIdx >= 0 ? line.slice(0, commentIdx) : line;
+      const commentPart = commentIdx >= 0 ? line.slice(commentIdx) : '';
+
+      if (!flagRegex.test(codePart)) return line;
+      flagRegex.lastIndex = 0;
+
+      // Hindari mengganti literal teks di dalam tanda kutip string
+      let inDoubleQuote = false;
+      let out = '';
+      let cursor = 0;
+      while (cursor < codePart.length) {
+        const ch = codePart[cursor];
+        if (ch === '"' && codePart[cursor - 1] !== '\\') {
+          inDoubleQuote = !inDoubleQuote;
+          out += ch;
+          cursor += 1;
+          continue;
+        }
+        if (!inDoubleQuote) {
+          flagRegex.lastIndex = cursor;
+          const m = flagRegex.exec(codePart);
+          if (m && m.index === cursor) {
+            out += combinedExpr;
+            replaced += 1;
+            cursor += m[0].length;
+            continue;
+          }
+        }
+        out += ch;
+        cursor += 1;
+      }
+      return out + commentPart;
+    });
+
+    if (replaced > 0) {
+      updated.unshift(marker);
+      return { content: updated.join(eol), changed: true, reason: `upgraded-flag(${replaced})` };
+    }
+    return { content, changed: false, reason: 'already-has-mic-flag' };
+  }
+
+  // Case B: File lama hanya memanggil startForeground(id, notification) 2 argumen
+  const twoArgRegex = /^([ \t]*)((?:this\.)?startForeground\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)\s*;?)[ \t]*$/;
+  let upgradedCalls = 0;
+  const updated = [];
+  for (const line of lines) {
+    const m = line.match(twoArgRegex);
+    if (m) {
+      const indent = m[1];
+      const arg1 = m[3].trim();
+      const arg2 = m[4].trim();
+      const semi = isKotlin ? '' : ';';
+      upgradedCalls += 1;
+      if (isKotlin) {
+        updated.push(
+          `${indent}if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {`,
+          `${indent}    startForeground(${arg1}, ${arg2}, ${combinedExpr})`,
+          `${indent}} else {`,
+          `${indent}    startForeground(${arg1}, ${arg2})`,
+          `${indent}}`
+        );
+      } else {
+        updated.push(
+          `${indent}if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {`,
+          `${indent}    startForeground(${arg1}, ${arg2}, ${combinedExpr})${semi}`,
+          `${indent}} else {`,
+          `${indent}    startForeground(${arg1}, ${arg2})${semi}`,
+          `${indent}}`
+        );
+      }
+    } else {
+      updated.push(line);
+    }
+  }
+
+  if (upgradedCalls > 0) {
+    updated.unshift(marker);
+    return {
+      content: updated.join(eol),
+      changed: true,
+      reason: `upgraded-2arg(${upgradedCalls})`,
+    };
+  }
+
+  return { content, changed: false, reason: 'no-matching-startForeground' };
+}
+
+function patchWebRTCLibraryManifest(manifestPath) {
+  if (!fs.existsSync(manifestPath)) return false;
+  const original = fs.readFileSync(manifestPath, 'utf8');
+  if (!/MediaProjectionService/i.test(original)) return false;
+
+  const updated = original.replace(
+    /<service\b[^>]*MediaProjectionService[\s\S]*?(?:\/>|<\/service>)/gi,
+    (block) => {
+      if (/android:foregroundServiceType\s*=/.test(block)) {
+        return block.replace(
+          /android:foregroundServiceType\s*=\s*"[^"]*"/,
+          'android:foregroundServiceType="mediaProjection|microphone"'
+        );
+      }
+      if (block.endsWith('/>')) {
+        return block.slice(0, -2) + ' android:foregroundServiceType="mediaProjection|microphone" />';
+      }
+      const closeBracket = block.indexOf('>');
+      if (closeBracket > 0) {
+        return (
+          block.slice(0, closeBracket) +
+          ' android:foregroundServiceType="mediaProjection|microphone"' +
+          block.slice(closeBracket)
+        );
+      }
+      return block;
+    }
+  );
+
+  if (updated !== original) {
+    fs.writeFileSync(manifestPath, updated, 'utf8');
+    console.log(
+      '[withLiveKitAndroid] Library AndroidManifest.xml MediaProjectionService diperbarui ke mediaProjection|microphone.'
+    );
+    return true;
+  }
+  return false;
+}
+
+function withMediaProjectionMicrophoneFgs(config) {
+  return withDangerousMod(config, [
+    'android',
+    async (mod) => {
+      const projectRoot = mod.modRequest.projectRoot;
+      const webrtcSrc = getWebRTCSrcRoot(projectRoot);
+
+      // 1. Update library AndroidManifest.xml bila mendeklarasikan MediaProjectionService
+      patchWebRTCLibraryManifest(path.join(webrtcSrc, 'AndroidManifest.xml'));
+
+      // 2. Patch MediaProjectionService.java / .kt agar startForeground() menggabungkan mediaProjection | microphone
+      const serviceInfo =
+        findSourceFile(webrtcSrc, 'MediaProjectionService.java') ||
+        findSourceFile(webrtcSrc, 'MediaProjectionService.kt');
+
+      if (!serviceInfo) {
+        console.log(
+          '[withLiveKitAndroid] MediaProjectionService.java/.kt tidak ditemukan untuk di-patch.'
+        );
+        return mod;
+      }
+
+      const isKotlin = serviceInfo.filePath.endsWith('.kt');
+      const result = patchMediaProjectionServiceSource(serviceInfo.content, isKotlin);
+      if (result.changed) {
+        fs.writeFileSync(serviceInfo.filePath, result.content, 'utf8');
+        console.log(
+          `[withLiveKitAndroid] MediaProjectionService di-patch (${result.reason}): ${serviceInfo.filePath}`
+        );
+      } else {
+        console.log(
+          `[withLiveKitAndroid] MediaProjectionService tidak berubah (${result.reason}).`
+        );
+      }
+
+      return mod;
+    },
+  ]);
+}
+
 module.exports = function withLiveKitAndroid(config) {
   config = withLiveKitManifest(config);
   config = withLiveKitMainApplication(config);
+  config = withMediaProjectionMicrophoneFgs(config);
   config = withArm64AndNoProguardGradleProps(config);
   config = withReleaseDebugSigning(config);
   config = withWebRTCProguardRules(config);
