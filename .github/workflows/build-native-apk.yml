@@ -51,6 +51,10 @@ jobs:
 
       - name: Verify generated MainApplication, MainActivity & Release signing
         run: |
+          echo "===== Generated Android mipmap icons ====="
+          ls -lh android/app/src/main/res/mipmap-*/* 2>/dev/null || true
+          echo "===== Source icon.png ====="
+          ls -lh assets/icon.png 2>/dev/null || true
           for f in android/app/src/main/java/id/mil/tniau/diskomlekau/zoomau/app/MainApplication.* android/app/src/main/java/id/mil/tniau/diskomlekau/zoomau/app/MainActivity.*; do
             if [ -f "$f" ]; then
               echo "===== $f ====="
